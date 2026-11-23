@@ -64,6 +64,31 @@ const http: HttpRecord = {
 const report = buildReport(dom, http);
 const ids = report.issues.map((i) => i.ruleId);
 
+// A fast/cached 301 slipped past webRequest: no live redirects, but webNavigation
+// saw a server redirect to a different final URL. buildHttp should flag traceStart.
+const cachedRedirect: HttpRecord = {
+  url: 'https://example.com/old',
+  finalUrl: 'https://example.com/new',
+  status: 200,
+  redirects: [],
+  responseHeaders: { 'content-type': 'text/html' },
+  completedAt: Date.now(),
+  nav: { initialUrl: 'https://example.com/old', finalUrl: 'https://example.com/new', redirected: true },
+};
+const cachedReport = buildReport({ ...dom, url: 'https://example.com/new' }, cachedRedirect);
+
+// Same URL (trailing-slash only) must NOT trigger a trace — not a real redirect.
+const noRedirect: HttpRecord = {
+  url: 'https://example.com/new',
+  finalUrl: 'https://example.com/new',
+  status: 200,
+  redirects: [],
+  responseHeaders: { 'content-type': 'text/html' },
+  completedAt: Date.now(),
+  nav: { initialUrl: 'https://example.com/new/', finalUrl: 'https://example.com/new', redirected: false },
+};
+const noRedirectReport = buildReport({ ...dom, url: 'https://example.com/new' }, noRedirect);
+
 const expect: [string, boolean][] = [
   ['status 200', report.http.status === 200],
   ['redirect recorded', report.http.redirects.length === 1],
@@ -80,6 +105,10 @@ const expect: [string, boolean][] = [
   ['blank noopener', ids.includes('link-blank-noopener')],
   ['links summarized', report.links.internal === 1 && report.links.external === 1 && report.links.nofollow === 1],
   ['xRobotsTag parsed', report.http.xRobotsTag === 'noindex'],
+  ['live redirect: no traceStart', report.http.traceStart === null],
+  ['cached redirect flags traceStart', cachedReport.http.traceStart === 'https://example.com/old'],
+  ['cached redirect counts 1', cachedReport.http.redirectCount >= 1],
+  ['same url: no traceStart', noRedirectReport.http.traceStart === null],
 ];
 
 let pass = 0;

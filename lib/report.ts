@@ -63,19 +63,38 @@ function buildHttp(dom: DomCollection, http: HttpRecord | null): HttpView {
   const status = http?.status ?? dom.navStatus ?? null;
   const headers = http?.responseHeaders ?? {};
   const redirects = http?.redirects ?? [];
+  const nav = http?.nav ?? null;
+  const finalUrl = http?.finalUrl ?? nav?.finalUrl ?? dom.url;
+  const redirectCount = Math.max(redirects.length, dom.navRedirectCount, nav?.redirected ? 1 : 0);
+  const initialUrl = nav?.initialUrl ?? null;
+  const traceStart =
+    redirects.length === 0 && redirectCount > 0 && initialUrl && normalizeUrl(initialUrl) !== normalizeUrl(finalUrl)
+      ? initialUrl
+      : null;
   return {
     status,
     statusClass: statusClass(status),
     statusLine: http?.statusLine,
-    finalUrl: http?.finalUrl ?? dom.url,
+    finalUrl,
     redirects,
-    redirectCount: Math.max(redirects.length, dom.navRedirectCount),
+    redirectCount,
+    traceStart,
     headers,
     xRobotsTag: headerLookup(headers, 'x-robots-tag'),
     contentType: headerLookup(headers, 'content-type'),
     fromCache: http?.fromCache ?? dom.fromCache,
     fromWebRequest: http != null,
   };
+}
+
+function normalizeUrl(u: string): string {
+  try {
+    const url = new URL(u);
+    url.hash = '';
+    return url.href.replace(/\/$/, '');
+  } catch {
+    return u.replace(/\/$/, '');
+  }
 }
 
 function summarizeLinks(all: DomCollection['links']): LinkSummary {

@@ -1,5 +1,5 @@
 import { MSG } from '@/lib/messaging';
-import type { CheckLinksAck, FetchRobotsResponse, ProbeUrlsResponse } from '@/lib/messaging';
+import type { CheckLinksAck, FetchRobotsResponse, ProbeUrlsResponse, RedirectHop } from '@/lib/messaging';
 import { buildReport } from '@/lib/report';
 import type { DomCollection, HttpRecord, PageReport } from '@/lib/types';
 import { parseRobots, evaluateRobots } from '@/lib/audit/robots';
@@ -47,7 +47,32 @@ export async function analyzeActiveTab(): Promise<AnalyzeResult> {
     http = null;
   }
 
-  return { report: buildReport(dom, http), tab, error: null };
+  const report = buildReport(dom, http);
+
+  // If a redirect happened but the live chain wasn't captured (fast/cached
+  // redirect slipped past the MV3 worker), re-trace from the original URL so
+  // we show the real codes (e.g. 301 → 200) instead of just the final 200.
+  if (report.http.traceStart) {
+    const hops = await traceRedirect(report.http.traceStart);
+    if (hops.length >= 2) {
+      const last = hops[hops.length - 1]!;
+      report.http.redirects = hops.slice(0, -1).map((h) => ({ url: h.url, status: h.status, location: h.location }));
+      report.http.finalUrl = last.url;
+      report.http.redirectCount = report.http.redirects.length;
+      report.finalUrl = last.url;
+      report.http.traceStart = null;
+    }
+  }
+
+  return { report, tab, error: null };
+}
+
+async function traceRedirect(url: string): Promise<RedirectHop[]> {
+  try {
+    return ((await chrome.runtime.sendMessage({ type: MSG.TRACE_REDIRECT, url })) as RedirectHop[]) ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function highlightInTab(tabId: number, selector: string): Promise<void> {

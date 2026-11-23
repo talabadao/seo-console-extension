@@ -17,6 +17,8 @@ export const MSG = {
   OUTLINE_HEADINGS: 'seo-console/outline-headings',
   OUTLINE_LINKS: 'seo-console/outline-links',
   RULER: 'seo-console/ruler',
+  // redirect tracing
+  TRACE_REDIRECT: 'seo-console/trace-redirect',
 } as const;
 
 export type CollectDomRequest = { type: typeof MSG.COLLECT_DOM };
@@ -46,3 +48,7 @@ export type LinkDoneMessage = { type: typeof MSG.LINK_DONE; tabId: number };
 export type OutlineHeadingsRequest = { type: typeof MSG.OUTLINE_HEADINGS; on: boolean };
 export type OutlineLinksRequest = { type: typeof MSG.OUTLINE_LINKS; on: boolean };
 export type RulerRequest = { type: typeof MSG.RULER; on: boolean };
+
+export type RedirectHop = { url: string; status: number; location?: string };
+export type TraceRedirectRequest = { type: typeof MSG.TRACE_REDIRECT; url: string };
+export type TraceRedirectResponse = RedirectHop[];

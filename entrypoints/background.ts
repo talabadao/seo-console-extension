@@ -1,10 +1,12 @@
 import { defineBackground } from '#imports';
 import { MSG } from '@/lib/messaging';
+import type { RedirectHop } from '@/lib/messaging';
 import { classify } from '@/lib/audit/probe';
 import type { HttpRecord } from '@/lib/types';
 import type { ProbeState } from '@/lib/audit/types';
 
 const key = (tabId: number) => `http:${tabId}`;
+const navKey = (tabId: number) => `nav:${tabId}`;
 
 export default defineBackground(() => {
   // Clicking the toolbar icon opens the side panel (no popup).
@@ -78,16 +80,49 @@ export default defineBackground(() => {
     }
   }, filter);
 
+  // webNavigation reliably captures the ORIGINAL (pre-redirect) URL even when a
+  // fast/cached redirect slips past the webRequest listeners.
+  chrome.webNavigation.onBeforeNavigate.addListener((d) => {
+    if (d.frameId !== 0 || d.tabId < 0) return;
+    chrome.storage.session.set({ [navKey(d.tabId)]: { initialUrl: d.url, finalUrl: d.url, redirected: false } }).catch(() => {});
+  });
+
+  chrome.webNavigation.onCommitted.addListener((d) => {
+    if (d.frameId !== 0 || d.tabId < 0) return;
+    const q = d.transitionQualifiers || [];
+    const redirected = q.includes('server_redirect') || q.includes('client_redirect');
+    chrome.storage.session
+      .get(navKey(d.tabId))
+      .then((o) => {
+        const prev = o[navKey(d.tabId)] as { initialUrl?: string } | undefined;
+        const initialUrl = prev?.initialUrl ?? d.url;
+        chrome.storage.session.set({ [navKey(d.tabId)]: { initialUrl, finalUrl: d.url, redirected } }).catch(() => {});
+      })
+      .catch(() => {});
+  });
+
   chrome.tabs.onRemoved.addListener((tabId) => {
-    chrome.storage.session.remove(key(tabId)).catch(() => {});
+    chrome.storage.session.remove([key(tabId), navKey(tabId)]).catch(() => {});
   });
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === MSG.GET_HTTP && typeof msg.tabId === 'number') {
-      chrome.storage.session
-        .get(key(msg.tabId))
-        .then((o) => sendResponse(o[key(msg.tabId)] ?? null))
+      Promise.all([chrome.storage.session.get(key(msg.tabId)), chrome.storage.session.get(navKey(msg.tabId))])
+        .then(([ho, no]) => {
+          const rec = (ho[key(msg.tabId)] as HttpRecord | undefined) ?? null;
+          const nav = no[navKey(msg.tabId)] ?? null;
+          if (rec) sendResponse({ ...rec, nav });
+          else if (nav) sendResponse({ ...blank(nav.finalUrl), nav });
+          else sendResponse(null);
+        })
         .catch(() => sendResponse(null));
+      return true;
+    }
+
+    if (msg?.type === MSG.TRACE_REDIRECT && typeof msg.url === 'string') {
+      traceRedirects(msg.url)
+        .then(sendResponse)
+        .catch(() => sendResponse([]));
       return true;
     }
 
@@ -136,6 +171,67 @@ function toObject(headers?: chrome.webRequest.HttpHeader[]): Record<string, stri
 function pick(headers: chrome.webRequest.HttpHeader[] | undefined, name: string): string | undefined {
   const lower = name.toLowerCase();
   return headers?.find((h) => h.name.toLowerCase() === lower)?.value;
+}
+
+// ── Active redirect tracing ─────────────────────────────────────────────────
+// When the live navigation's redirect chain wasn't captured (fast/cached
+// redirect past the MV3 worker), re-request the original URL ourselves and read
+// the real status codes off our own request via webRequest (the worker is alive
+// while this runs, so the events fire reliably). GET + redirect:'follow';
+// onResponseStarted gives the final status, then we abort to skip the body.
+async function traceRedirects(startUrl: string): Promise<RedirectHop[]> {
+  const hops: RedirectHop[] = [];
+  let reqId: string | null = null;
+  const ctrl = new AbortController();
+  const filter = { urls: ['<all_urls>'], types: ['xmlhttprequest' as const] };
+
+  return await new Promise<RedirectHop[]>((resolve) => {
+    let done = false;
+    const onReq = (d: chrome.webRequest.WebRequestBodyDetails) => {
+      if (reqId === null && d.tabId < 0 && d.url === startUrl) reqId = d.requestId;
+    };
+    const onRedirect = (d: chrome.webRequest.WebRedirectionResponseDetails) => {
+      if (d.requestId !== reqId) return;
+      hops.push({ url: d.url, status: d.statusCode, location: pick(d.responseHeaders, 'location') });
+      if (hops.length > 15) {
+        ctrl.abort();
+        finish();
+      }
+    };
+    const onResp = (d: chrome.webRequest.WebResponseCacheDetails) => {
+      if (d.requestId !== reqId) return;
+      hops.push({ url: d.url, status: d.statusCode });
+      ctrl.abort();
+      finish();
+    };
+    const onError = (d: chrome.webRequest.WebResponseErrorDetails) => {
+      if (d.requestId === reqId) finish();
+    };
+    const timer = setTimeout(() => {
+      ctrl.abort();
+      finish();
+    }, 12000);
+
+    function finish() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      chrome.webRequest.onBeforeRequest.removeListener(onReq);
+      chrome.webRequest.onBeforeRedirect.removeListener(onRedirect);
+      chrome.webRequest.onResponseStarted.removeListener(onResp);
+      chrome.webRequest.onErrorOccurred.removeListener(onError);
+      resolve(hops);
+    }
+
+    chrome.webRequest.onBeforeRequest.addListener(onReq, filter);
+    chrome.webRequest.onBeforeRedirect.addListener(onRedirect, filter, ['responseHeaders']);
+    chrome.webRequest.onResponseStarted.addListener(onResp, filter);
+    chrome.webRequest.onErrorOccurred.addListener(onError, filter);
+
+    fetch(startUrl, { method: 'GET', redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: ctrl.signal }).catch(
+      () => finish(),
+    );
+  });
 }
 
 // ── Link / URL checking ────────────────────────────────────────────────────

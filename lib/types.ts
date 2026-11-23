@@ -116,6 +116,12 @@ export interface DomCollection {
 }
 
 /** HTTP-side payload captured by the background service worker via webRequest. */
+export interface NavInfo {
+  initialUrl: string;
+  finalUrl: string;
+  redirected: boolean;
+}
+
 export interface HttpRecord {
   url: string;
   finalUrl: string;
@@ -126,6 +132,8 @@ export interface HttpRecord {
   ip?: string;
   fromCache?: boolean;
   completedAt: number;
+  /** Navigation info from webNavigation (merged into the GET_HTTP response). */
+  nav?: NavInfo | null;
 }
 
 export interface MetaView {
@@ -154,6 +162,8 @@ export interface HttpView {
   redirects: { url: string; status: number; location?: string }[];
   /** Best known redirect count: detailed chain length, or the browser's navigation redirectCount. */
   redirectCount: number;
+  /** When set, the chain wasn't captured live — re-trace from this (pre-redirect) URL. */
+  traceStart: string | null;
   headers: Record<string, string>;
   xRobotsTag: string | null;
   contentType: string | null;
