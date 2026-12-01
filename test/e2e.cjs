@@ -255,6 +255,29 @@ const assert = (name, ok) => {
   await page.waitForTimeout(250);
   check('ruler removed', await page.evaluate(() => !document.getElementById('seo-console-ruler')));
 
+  await toggle('seo-console/inspector', true);
+  await page.waitForTimeout(250);
+  check('inspector overlay injected', await page.evaluate(() => {
+    const host = document.getElementById('seo-console-inspector');
+    return !!(host && host.shadowRoot && host.shadowRoot.querySelector('.card'));
+  }));
+  // Hover an element, then read the inspector card's selector text from the shadow root.
+  const h1Box = await page.evaluate(() => {
+    const el = document.querySelector('h1');
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+  });
+  await page.mouse.move(h1Box.x, h1Box.y);
+  await page.waitForTimeout(200);
+  check('inspector reads hovered element', await page.evaluate(() => {
+    const host = document.getElementById('seo-console-inspector');
+    const sel = host && host.shadowRoot && host.shadowRoot.querySelector('.sel');
+    return !!sel && /h1/i.test(sel.textContent || '');
+  }));
+  await toggle('seo-console/inspector', false);
+  await page.waitForTimeout(200);
+  check('inspector overlay removed', await page.evaluate(() => !document.getElementById('seo-console-inspector')));
+
   console.log(`\n${pass}/${total} checks passed`);
 
   await context.close();

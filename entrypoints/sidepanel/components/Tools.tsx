@@ -1,4 +1,5 @@
 import React from 'react';
+import { MSG } from '@/lib/messaging';
 import type { PageReport } from '@/lib/types';
 import {
   isBlocked,
@@ -6,12 +7,15 @@ import {
   setOutlineHeadings,
   setOutlineLinks,
   setRuler,
+  setInspector,
   type BlockSetting,
 } from '../analyze';
+import { ColorPicker } from './ColorPicker';
 import { cn, focusRing, SectionTitle } from './ui';
 
-type PageTool = 'headings' | 'links' | 'ruler';
+type PageTool = 'inspect' | 'headings' | 'links' | 'ruler';
 const PAGE_SENDERS: Record<PageTool, (tabId: number, on: boolean) => Promise<void>> = {
+  inspect: setInspector,
   headings: setOutlineHeadings,
   links: setOutlineLinks,
   ruler: setRuler,
@@ -24,7 +28,12 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
     cookies: false,
     popups: false,
   });
-  const [page, setPage] = React.useState<Record<PageTool, boolean>>({ headings: false, links: false, ruler: false });
+  const [page, setPage] = React.useState<Record<PageTool, boolean>>({
+    inspect: false,
+    headings: false,
+    links: false,
+    ruler: false,
+  });
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -41,8 +50,19 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
 
   // Page overlays reset when the page reloads.
   React.useEffect(() => {
-    setPage({ headings: false, links: false, ruler: false });
+    setPage({ inspect: false, headings: false, links: false, ruler: false });
   }, [report.collectedAt]);
+
+  // The inspector can turn itself off on the page (Esc / card ×); reflect that.
+  React.useEffect(() => {
+    const listener = (msg: unknown) => {
+      if ((msg as { type?: string })?.type === MSG.INSPECTOR_ENDED) {
+        setPage((p) => ({ ...p, inspect: false }));
+      }
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, []);
 
   const toggleContent = async (s: BlockSetting) => {
     if (busy) return;
@@ -88,7 +108,13 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
       </section>
 
       <section className="space-y-2">
-        <SectionTitle>Page overlays</SectionTitle>
+        <SectionTitle>Inspect &amp; overlays</SectionTitle>
+        <ToolRow
+          title="Inspect element"
+          desc="Hover to see any element's selector, box model, typography and matched CSS. Click to pin, Esc to exit."
+          on={page.inspect}
+          onToggle={() => togglePage('inspect')}
+        />
         <ToolRow
           title="Outline headings"
           desc="Outline every H1–H6 on the page with a colour-coded, labelled border."
@@ -109,8 +135,10 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
         />
       </section>
 
+      <ColorPicker />
+
       <p className="px-1 text-[11px] leading-snug text-muted-soft">
-        Content toggles are per-site and persist until turned off. Page overlays reset when the page reloads.
+        Content toggles are per-site and persist until turned off. Overlays reset when the page reloads.
       </p>
     </div>
   );

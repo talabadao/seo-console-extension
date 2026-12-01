@@ -173,6 +173,9 @@ export async function setOutlineLinks(tabId: number, on: boolean): Promise<void>
 export async function setRuler(tabId: number, on: boolean): Promise<void> {
   await sendToTab(tabId, { type: MSG.RULER, on });
 }
+export async function setInspector(tabId: number, on: boolean): Promise<void> {
+  await sendToTab(tabId, { type: MSG.INSPECTOR, on });
+}
 
 // ── Content settings (JavaScript / cookies / popups) ────────────────────────
 export type BlockSetting = 'javascript' | 'cookies' | 'popups';

@@ -6,6 +6,7 @@ import { createVitalsCollector } from '@/lib/collectors/vitals';
 import { highlight, clearHighlight } from '@/lib/collectors/highlight';
 import { setOutlineHeadings, setOutlineLinks } from '@/lib/collectors/outline';
 import { setRuler } from '@/lib/collectors/ruler';
+import { setInspector, onInspectorEnd } from '@/lib/collectors/inspector';
 import type { SourceSnapshot } from '@/lib/audit/types';
 
 export default defineContentScript({
@@ -47,12 +48,21 @@ export default defineContentScript({
             setRuler(!!msg.on);
             sendResponse(true);
             return false;
+          case MSG.INSPECTOR:
+            setInspector(!!msg.on);
+            sendResponse(true);
+            return false;
         }
       } catch (e) {
         sendResponse({ error: e instanceof Error ? e.message : String(e) });
         return false;
       }
       return false;
+    });
+
+    // When the inspector turns itself off (Esc / card ×), reset the panel switch.
+    onInspectorEnd(() => {
+      chrome.runtime.sendMessage({ type: MSG.INSPECTOR_ENDED }).catch(() => {});
     });
 
     // SPA navigation detection: history.pushState / replaceState / popstate do
