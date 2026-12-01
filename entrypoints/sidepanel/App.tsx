@@ -157,7 +157,7 @@ function Header({
             <circle cx="11" cy="11" r="7" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
-          <span className="text-[13px] font-semibold tracking-tight text-fg">SEO Console</span>
+          <span className="text-[13px] font-semibold tracking-tight text-fg">elaphos</span>
         </div>
         <div className="flex-1" />
         <ThemeToggle theme={theme} onClick={onCycleTheme} />
