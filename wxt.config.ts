@@ -8,8 +8,17 @@ export default defineConfig({
     name: 'elaphos',
     description:
       'On-page SEO inspector: status codes, redirects, meta tags, headings, images, links, indexability, Core Web Vitals and technology detection.',
-    version: '1.4.0',
-    permissions: ['activeTab', 'storage', 'sidePanel', 'webRequest', 'webNavigation', 'tabs', 'contentSettings'],
+    version: '1.5.0',
+    permissions: [
+      'activeTab',
+      'storage',
+      'sidePanel',
+      'webRequest',
+      'webNavigation',
+      'tabs',
+      'contentSettings',
+      'declarativeNetRequest',
+    ],
     // webRequest needs host access to read status codes / response headers and for
     // the background worker to check cross-origin links. For a later release this can
     // be narrowed to optional_host_permissions (see README). Kept broad so the tool

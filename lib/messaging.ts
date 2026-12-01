@@ -19,6 +19,13 @@ export const MSG = {
   RULER: 'seo-console/ruler',
   INSPECTOR: 'seo-console/inspector',
   INSPECTOR_ENDED: 'seo-console/inspector-ended',
+  // capture / screenshots
+  CAPTURE_METRICS: 'seo-console/capture-metrics',
+  CAPTURE_SCROLL: 'seo-console/capture-scroll',
+  CAPTURE_SET_FIXED: 'seo-console/capture-set-fixed',
+  CAPTURE_AREA: 'seo-console/capture-area',
+  // responsive viewer — strip frame-blocking headers while open
+  FRAME_BYPASS: 'seo-console/frame-bypass',
   // redirect tracing
   TRACE_REDIRECT: 'seo-console/trace-redirect',
 } as const;
@@ -52,6 +59,12 @@ export type OutlineLinksRequest = { type: typeof MSG.OUTLINE_LINKS; on: boolean 
 export type RulerRequest = { type: typeof MSG.RULER; on: boolean };
 export type InspectorRequest = { type: typeof MSG.INSPECTOR; on: boolean };
 export type InspectorEndedMessage = { type: typeof MSG.INSPECTOR_ENDED };
+
+export type CaptureMetricsRequest = { type: typeof MSG.CAPTURE_METRICS };
+export type CaptureScrollRequest = { type: typeof MSG.CAPTURE_SCROLL; x: number; y: number };
+export type CaptureSetFixedRequest = { type: typeof MSG.CAPTURE_SET_FIXED; hidden: boolean };
+export type CaptureAreaRequest = { type: typeof MSG.CAPTURE_AREA };
+export type FrameBypassRequest = { type: typeof MSG.FRAME_BYPASS; on: boolean };
 
 export type RedirectHop = { url: string; status: number; location?: string };
 export type TraceRedirectRequest = { type: typeof MSG.TRACE_REDIRECT; url: string };

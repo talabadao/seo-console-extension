@@ -11,6 +11,7 @@ import {
   type BlockSetting,
 } from '../analyze';
 import { ColorPicker } from './ColorPicker';
+import { CaptureTools } from './Capture';
 import { cn, focusRing, SectionTitle } from './ui';
 
 type PageTool = 'inspect' | 'headings' | 'links' | 'ruler';
@@ -83,6 +84,12 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
     await PAGE_SENDERS[key](tabId, next);
   };
 
+  const openResponsive = () => {
+    const target = report.finalUrl || report.url;
+    const viewer = `${chrome.runtime.getURL('responsive.html')}?url=${encodeURIComponent(target)}`;
+    chrome.tabs.create({ url: viewer }).catch(() => {});
+  };
+
   return (
     <div className="space-y-4">
       <section className="space-y-2">
@@ -133,6 +140,34 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
           on={page.ruler}
           onToggle={() => togglePage('ruler')}
         />
+      </section>
+
+      <CaptureTools />
+
+      <section className="space-y-2">
+        <SectionTitle>Responsive viewer</SectionTitle>
+        <button
+          type="button"
+          onClick={openResponsive}
+          className={cn(
+            'flex w-full items-center gap-3 rounded-xl border border-hairline bg-card p-3 text-left transition-colors hover:bg-hover',
+            focusRing,
+          )}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0 text-ink" strokeLinejoin="round">
+            <rect x="2" y="4" width="14" height="10" rx="1.5" />
+            <rect x="17" y="8" width="5" height="12" rx="1.5" />
+          </svg>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-fg">Open responsive viewer</div>
+            <div className="mt-0.5 text-[11.5px] leading-snug text-muted">
+              Preview this URL side by side at phone, tablet and desktop sizes in a new tab.
+            </div>
+          </div>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted-soft" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M7 17 17 7M7 7h10v10" />
+          </svg>
+        </button>
       </section>
 
       <ColorPicker />

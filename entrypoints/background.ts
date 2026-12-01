@@ -126,6 +126,13 @@ export default defineBackground(() => {
       return true;
     }
 
+    if (msg?.type === MSG.FRAME_BYPASS) {
+      setFrameBypass(!!msg.on)
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
     if (msg?.type === MSG.CHECK_LINKS && Array.isArray(msg.urls)) {
       const urls = dedupe(msg.urls).slice(0, MAX_LINKS);
       void runPool(urls, CONCURRENCY, async (url) => {
@@ -153,7 +160,44 @@ export default defineBackground(() => {
   function persist(tabId: number, rec: HttpRecord) {
     chrome.storage.session.set({ [key(tabId)]: rec }).catch(() => {});
   }
+
+  // Responsive Viewer: while any viewer is open, strip the response headers that
+  // stop pages being framed (X-Frame-Options / CSP frame-ancestors) for
+  // sub-frame requests only. Ref-counted; uses session rules so nothing
+  // persists to disk and everything clears when the browser restarts.
+  let frameBypassCount = 0;
+  async function setFrameBypass(on: boolean): Promise<void> {
+    if (on) {
+      frameBypassCount++;
+      if (frameBypassCount !== 1) return;
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [FRAME_RULE_ID],
+        addRules: [
+          {
+            id: FRAME_RULE_ID,
+            priority: 1,
+            action: {
+              type: 'modifyHeaders',
+              responseHeaders: [
+                { header: 'x-frame-options', operation: 'remove' },
+                { header: 'frame-options', operation: 'remove' },
+                { header: 'content-security-policy', operation: 'remove' },
+                { header: 'content-security-policy-report-only', operation: 'remove' },
+              ],
+            },
+            condition: { resourceTypes: ['sub_frame'] },
+          },
+        ],
+      } as chrome.declarativeNetRequest.UpdateRuleOptions);
+    } else {
+      frameBypassCount = Math.max(0, frameBypassCount - 1);
+      if (frameBypassCount !== 0) return;
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [FRAME_RULE_ID] });
+    }
+  }
 });
+
+const FRAME_RULE_ID = 9801;
 
 function blank(url: string): HttpRecord {
   return { url, finalUrl: url, status: null, redirects: [], responseHeaders: {}, completedAt: 0 };

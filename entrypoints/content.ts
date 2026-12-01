@@ -7,6 +7,7 @@ import { highlight, clearHighlight } from '@/lib/collectors/highlight';
 import { setOutlineHeadings, setOutlineLinks } from '@/lib/collectors/outline';
 import { setRuler } from '@/lib/collectors/ruler';
 import { setInspector, onInspectorEnd } from '@/lib/collectors/inspector';
+import { captureMetrics, captureScroll, setFixedHidden, selectArea } from '@/lib/collectors/capture';
 import type { SourceSnapshot } from '@/lib/audit/types';
 
 export default defineContentScript({
@@ -52,6 +53,19 @@ export default defineContentScript({
             setInspector(!!msg.on);
             sendResponse(true);
             return false;
+          case MSG.CAPTURE_METRICS:
+            sendResponse(captureMetrics());
+            return false;
+          case MSG.CAPTURE_SCROLL:
+            sendResponse(captureScroll(msg.x ?? 0, msg.y ?? 0));
+            return false;
+          case MSG.CAPTURE_SET_FIXED:
+            setFixedHidden(!!msg.hidden);
+            sendResponse(true);
+            return false;
+          case MSG.CAPTURE_AREA:
+            selectArea().then(sendResponse);
+            return true; // async
         }
       } catch (e) {
         sendResponse({ error: e instanceof Error ? e.message : String(e) });

@@ -58,6 +58,16 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { ...NOSTORE, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' });
     return res.end(PAGE_HTML);
   }
+  if (url === '/xfo') {
+    // Refuses to be framed — the Responsive Viewer's DNR rule must strip these.
+    res.writeHead(200, {
+      ...NOSTORE,
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "frame-ancestors 'none'",
+    });
+    return res.end('<!doctype html><meta charset="utf-8"><title>xfo</title><div id="xfo-marker">framed-ok</div>');
+  }
   // images / other
   res.writeHead(200, { ...NOSTORE, 'Content-Type': 'image/png' });
   res.end(Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -277,6 +287,29 @@ const assert = (name, ok) => {
   await toggle('seo-console/inspector', false);
   await page.waitForTimeout(200);
   check('inspector overlay removed', await page.evaluate(() => !document.getElementById('seo-console-inspector')));
+
+  // ── Responsive viewer: DNR strips X-Frame-Options / CSP so pages still frame ──
+  console.log('\n[responsive viewer]');
+  const rvExtId = new URL(sw.url()).host;
+  const target = `http://localhost:${PORT}/xfo`;
+  const rv = await context.newPage();
+  await rv.goto(`chrome-extension://${rvExtId}/responsive.html?url=${encodeURIComponent(target)}`, { waitUntil: 'load' });
+  await rv.waitForSelector('iframe', { timeout: 8000 }).catch(() => {});
+  await rv.waitForTimeout(1800);
+  const frameCount = await rv.evaluate(() => document.querySelectorAll('iframe').length);
+  check('responsive renders default device frames', frameCount === 3);
+  let framedText = null;
+  for (const f of rv.frames()) {
+    if (/\/xfo/.test(f.url())) {
+      try {
+        framedText = await f.evaluate(() => document.getElementById('xfo-marker')?.textContent || null);
+      } catch {
+        /* blocked frame — not evaluable */
+      }
+      if (framedText) break;
+    }
+  }
+  check('frame loads despite X-Frame-Options: DENY', framedText === 'framed-ok');
 
   console.log(`\n${pass}/${total} checks passed`);
 
