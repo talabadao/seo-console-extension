@@ -126,7 +126,9 @@ export default function App() {
           ) : state.error ? (
             <ErrorView message={state.error} onRetry={run} />
           ) : report ? (
-            <TabContent tab={tab} report={report} tabId={state.tab?.id ?? -1} audit={audit} />
+            <div key={tab} className="anim-fade">
+              <TabContent tab={tab} report={report} tabId={state.tab?.id ?? -1} audit={audit} />
+            </div>
           ) : (
             <Loading />
           )}

@@ -184,6 +184,50 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Motion: short, eased transitions used across the app ─────────────────── */
+@keyframes cs-pop {
+  from { opacity: 0; transform: scale(0.985) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cs-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cs-slide-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cs-slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cs-toast {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.anim-pop { animation: cs-pop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-fade { animation: cs-fade 0.18s ease both; }
+.anim-slide-up { animation: cs-slide-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-slide-down { animation: cs-slide-down 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-toast { animation: cs-toast 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Faint checkerboard behind the screenshot canvas so transparency reads clearly. */
+.cs-checker {
+  background-image:
+    linear-gradient(45deg, var(--brand-hairline-soft) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--brand-hairline-soft) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--brand-hairline-soft) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--brand-hairline-soft) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-pop, .anim-fade, .anim-slide-up, .anim-slide-down, .anim-toast {
+    animation: none;
+  }
+}
+
 /* Thin, quiet scrollbars */
 *::-webkit-scrollbar {
   width: 10px;

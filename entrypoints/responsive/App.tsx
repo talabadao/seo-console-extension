@@ -473,7 +473,7 @@ function DeviceFrame({
   }, [loadKey]);
 
   return (
-    <div className="flex shrink-0 flex-col overflow-hidden rounded-xl border border-hairline bg-card shadow-sm" style={{ width: vw }}>
+    <div className="anim-pop flex shrink-0 flex-col overflow-hidden rounded-xl border border-hairline bg-card shadow-sm" style={{ width: vw }}>
       {/* Device "chrome": label bar */}
       <div className="flex items-center justify-between gap-1 border-b border-hairline-soft px-2 py-1.5">
         <div className="min-w-0">
