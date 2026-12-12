@@ -9,7 +9,7 @@ import {
   presetsByName,
   type DevicePreset,
 } from './devices';
-import { cn, focusRing } from '../sidepanel/components/ui';
+import { BrandMark, cn, focusRing } from '../sidepanel/components/ui';
 
 interface DeviceInstance {
   uid: number;
@@ -220,7 +220,7 @@ export default function App() {
         {/* Row 1 — brand · URL · zoom · actions */}
         <div className="flex items-center gap-2 px-3 py-2">
           <div className="flex shrink-0 items-center gap-1.5 pr-1">
-            <img src="/icon/48.png" alt="" width={20} height={20} className="rounded-[5px]" />
+            <BrandMark className="h-[18px] w-[18px] text-ink" />
             <span className="hidden text-[13px] font-semibold tracking-tight text-fg sm:inline">SEO Console</span>
           </div>
 

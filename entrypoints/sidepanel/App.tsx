@@ -1,7 +1,7 @@
 import React from 'react';
 import type { PageReport } from '@/lib/types';
 import { analyzeActiveTab, clearHighlightInTab, highlightInTab, runAudit, type AnalyzeResult } from './analyze';
-import { HighlightContext, IconButton, cn, focusRing } from './components/ui';
+import { BrandMark, HighlightContext, IconButton, cn, focusRing } from './components/ui';
 import Summary from './components/Summary';
 import Audit from './components/Audit';
 import { ToolsPanel } from './components/Tools';
@@ -152,8 +152,8 @@ function Header({
   return (
     <header className="border-b border-hairline bg-card">
       <div className="flex items-center gap-2 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <img src="/icon/48.png" alt="" width={20} height={20} className="rounded-[5px]" />
+        <div className="flex items-center gap-1.5">
+          <BrandMark className="h-[18px] w-[18px] text-ink" />
           <span className="text-[13px] font-semibold tracking-tight text-fg">SEO Console</span>
         </div>
         <div className="flex-1" />

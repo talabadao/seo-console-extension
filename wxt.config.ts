@@ -8,7 +8,7 @@ export default defineConfig({
     name: 'SEO Console',
     description:
       'On-page SEO inspector: status codes, redirects, meta tags, headings, images, links, indexability, Core Web Vitals and technology detection, plus an element inspector, colour eyedropper, screenshot studio and responsive viewer.',
-    version: '2.0.0',
+    version: '2.0.1',
     permissions: [
       'activeTab',
       'storage',
