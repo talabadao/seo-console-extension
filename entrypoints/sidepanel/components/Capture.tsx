@@ -1,19 +1,36 @@
 import React from 'react';
 import { captureVisibleArea, captureFullPage, captureSelectedArea, name, type CaptureResult } from '../capture';
+import { putCapture } from '../capture-store';
 import { cn, focusRing, SectionTitle } from './ui';
-import { CaptureStudio } from './CaptureStudio';
 
 type Kind = 'visible' | 'full' | 'area';
 
-interface Shot {
-  result: CaptureResult;
-  filename: string;
+/** Stash the shot and pop it open in a dedicated editor window (snipping-tool style). */
+async function openEditor(result: CaptureResult, filename: string) {
+  const id = await putCapture({
+    dataUrl: result.dataUrl,
+    width: result.width,
+    height: result.height,
+    kind: result.kind,
+    filename,
+  });
+  const url = chrome.runtime.getURL(`editor.html?id=${id}`);
+  const sw = (typeof screen !== 'undefined' && screen.availWidth) || 1280;
+  const sh = (typeof screen !== 'undefined' && screen.availHeight) || 800;
+  const w = Math.min(1200, Math.max(720, sw - 160));
+  const h = Math.min(880, Math.max(560, sh - 120));
+  const left = Math.max(0, Math.round((sw - w) / 2));
+  const top = Math.max(0, Math.round((sh - h) / 3));
+  try {
+    await chrome.windows.create({ url, type: 'popup', width: w, height: h, left, top, focused: true });
+  } catch {
+    await chrome.tabs.create({ url }); // fall back to a tab if a popup is refused
+  }
 }
 
 export function CaptureTools() {
   const [busy, setBusy] = React.useState<Kind | null>(null);
   const [status, setStatus] = React.useState<string | null>(null);
-  const [shot, setShot] = React.useState<Shot | null>(null);
 
   const activeTab = async (): Promise<chrome.tabs.Tab | null> => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -48,8 +65,9 @@ export function CaptureTools() {
         });
       }
       if (result) {
+        setStatus('Opening editor…');
+        await openEditor(result, name(tab.url, result.kind));
         setStatus(null);
-        setShot({ result, filename: name(tab.url, result.kind) });
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Capture failed.');
@@ -75,15 +93,7 @@ export function CaptureTools() {
         </CaptureButton>
       </div>
       {status && <p className="px-1 text-[11.5px] leading-snug text-muted">{status}</p>}
-      {shot && (
-        <CaptureStudio
-          dataUrl={shot.result.dataUrl}
-          width={shot.result.width}
-          height={shot.result.height}
-          filename={shot.filename}
-          onClose={() => setShot(null)}
-        />
-      )}
+      <p className="px-1 text-[11px] leading-snug text-muted-soft">Opens in a resizable editor window to annotate, copy or save.</p>
     </section>
   );
 }
