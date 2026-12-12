@@ -1,6 +1,7 @@
 // Screenshot orchestration (runs in the side panel, which can call
 // chrome.tabs.captureVisibleTab). Visible area, full page (scroll + stitch)
-// and a drag-selected region. Results download as PNG.
+// and a drag-selected region. Each capture RETURNS the image (device pixels)
+// for the editor overlay to annotate, copy or download — nothing is auto-saved.
 
 import { MSG } from '@/lib/messaging';
 import type { CaptureMetrics, Rect } from '@/lib/collectors/capture';
@@ -10,14 +11,24 @@ const CAPTURE_DELAY = 550; // captureVisibleTab is rate-limited to ~2/sec.
 
 export type Progress = (done: number, total: number) => void;
 
-export async function captureVisibleArea(tab: chrome.tabs.Tab): Promise<void> {
-  const dataUrl = await grab(tab.windowId);
-  download(dataUrl, name(tab.url, 'visible'));
+/** A finished capture, in real device pixels, ready for the editor. */
+export interface CaptureResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** Suggested filename kind, pass to name(): 'visible' | 'area' | 'fullpage' | 'fullpage-clamped'. */
+  kind: string;
 }
 
-export async function captureSelectedArea(tab: chrome.tabs.Tab): Promise<boolean> {
+export async function captureVisibleArea(tab: chrome.tabs.Tab): Promise<CaptureResult> {
+  const dataUrl = await grab(tab.windowId);
+  const img = await loadImage(dataUrl);
+  return { dataUrl, width: img.naturalWidth, height: img.naturalHeight, kind: 'visible' };
+}
+
+export async function captureSelectedArea(tab: chrome.tabs.Tab): Promise<CaptureResult | null> {
   const rect = (await sendTab<Rect | null>(tab.id!, { type: MSG.CAPTURE_AREA })) ?? null;
-  if (!rect) return false;
+  if (!rect) return null;
   const metrics = await sendTab<CaptureMetrics>(tab.id!, { type: MSG.CAPTURE_METRICS });
   const dpr = metrics?.dpr ?? 1;
   const dataUrl = await grab(tab.windowId);
@@ -28,11 +39,10 @@ export async function captureSelectedArea(tab: chrome.tabs.Tab): Promise<boolean
   canvas.height = Math.round(rect.h * dpr);
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(img, rect.x * dpr, rect.y * dpr, rect.w * dpr, rect.h * dpr, 0, 0, canvas.width, canvas.height);
-  await downloadCanvas(canvas, name(tab.url, 'area'));
-  return true;
+  return { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, kind: 'area' };
 }
 
-export async function captureFullPage(tab: chrome.tabs.Tab, onProgress?: Progress): Promise<void> {
+export async function captureFullPage(tab: chrome.tabs.Tab, onProgress?: Progress): Promise<CaptureResult> {
   const tabId = tab.id!;
   const m = await sendTab<CaptureMetrics>(tabId, { type: MSG.CAPTURE_METRICS });
   if (!m) throw new Error('Could not read page size.');
@@ -77,7 +87,12 @@ export async function captureFullPage(tab: chrome.tabs.Tab, onProgress?: Progres
     await sendTab(tabId, { type: MSG.CAPTURE_SCROLL, x: m.scrollX, y: m.scrollY });
   }
 
-  await downloadCanvas(canvas, name(tab.url, clampedTo ? 'fullpage-clamped' : 'fullpage'));
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    width: canvas.width,
+    height: canvas.height,
+    kind: clampedTo ? 'fullpage-clamped' : 'fullpage',
+  };
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -107,32 +122,8 @@ function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function downloadCanvas(canvas: HTMLCanvasElement, filename: string): Promise<void> {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => {
-      if (!blob) return resolve();
-      const url = URL.createObjectURL(blob);
-      triggerDownload(url, filename);
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      resolve();
-    }, 'image/png');
-  });
-}
-
-function download(dataUrl: string, filename: string): void {
-  triggerDownload(dataUrl, filename);
-}
-
-function triggerDownload(url: string, filename: string): void {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
-function name(url: string | undefined, kind: string): string {
+/** Build a suggested download filename for a capture. Exported so the editor can reuse it. */
+export function name(url: string | undefined, kind: string): string {
   let host = 'page';
   try {
     if (url) host = new URL(url).hostname.replace(/^www\./, '');
@@ -140,5 +131,5 @@ function name(url: string | undefined, kind: string): string {
     /* keep default */
   }
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  return `elaphos-${host}-${kind}-${ts}.png`;
+  return `seo-console-${host}-${kind}-${ts}.png`;
 }

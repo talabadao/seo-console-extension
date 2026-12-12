@@ -5,10 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'elaphos',
+    name: 'SEO Console',
     description:
-      'On-page SEO inspector: status codes, redirects, meta tags, headings, images, links, indexability, Core Web Vitals and technology detection.',
-    version: '1.5.0',
+      'On-page SEO inspector: status codes, redirects, meta tags, headings, images, links, indexability, Core Web Vitals and technology detection, plus an element inspector, colour eyedropper, screenshot studio and responsive viewer.',
+    version: '2.0.0',
     permissions: [
       'activeTab',
       'storage',
@@ -31,7 +31,7 @@ export default defineConfig({
       128: 'icon/128.png',
     },
     action: {
-      default_title: 'Open elaphos',
+      default_title: 'Open SEO Console',
       default_icon: {
         16: 'icon/16.png',
         32: 'icon/32.png',

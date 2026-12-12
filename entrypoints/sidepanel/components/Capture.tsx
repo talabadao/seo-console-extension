@@ -1,12 +1,19 @@
 import React from 'react';
-import { captureVisibleArea, captureFullPage, captureSelectedArea } from '../capture';
+import { captureVisibleArea, captureFullPage, captureSelectedArea, name, type CaptureResult } from '../capture';
 import { cn, focusRing, SectionTitle } from './ui';
+import { CaptureStudio } from './CaptureStudio';
 
 type Kind = 'visible' | 'full' | 'area';
+
+interface Shot {
+  result: CaptureResult;
+  filename: string;
+}
 
 export function CaptureTools() {
   const [busy, setBusy] = React.useState<Kind | null>(null);
   const [status, setStatus] = React.useState<string | null>(null);
+  const [shot, setShot] = React.useState<Shot | null>(null);
 
   const activeTab = async (): Promise<chrome.tabs.Tab | null> => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -23,23 +30,26 @@ export function CaptureTools() {
     setBusy(kind);
     setStatus(null);
     try {
+      let result: CaptureResult | null = null;
       if (kind === 'visible') {
-        await captureVisibleArea(tab);
-        setStatus('Saved the visible area.');
+        result = await captureVisibleArea(tab);
       } else if (kind === 'area') {
         setStatus('Drag to select an area on the page…');
-        const ok = await captureSelectedArea(tab);
-        setStatus(ok ? 'Saved the selected area.' : 'Selection cancelled.');
+        result = await captureSelectedArea(tab);
+        if (!result) setStatus('Selection cancelled.');
       } else {
-        const done = await new Promise<boolean>((resolve) => {
+        result = await new Promise<CaptureResult | null>((resolve) => {
           captureFullPage(tab, (d, t) => setStatus(`Capturing… tile ${d}/${t}`))
-            .then(() => resolve(true))
+            .then((r) => resolve(r))
             .catch((e) => {
               setStatus(e instanceof Error ? e.message : 'Full-page capture failed.');
-              resolve(false);
+              resolve(null);
             });
         });
-        if (done) setStatus('Saved the full page.');
+      }
+      if (result) {
+        setStatus(null);
+        setShot({ result, filename: name(tab.url, result.kind) });
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Capture failed.');
@@ -65,6 +75,15 @@ export function CaptureTools() {
         </CaptureButton>
       </div>
       {status && <p className="px-1 text-[11.5px] leading-snug text-muted">{status}</p>}
+      {shot && (
+        <CaptureStudio
+          dataUrl={shot.result.dataUrl}
+          width={shot.result.width}
+          height={shot.result.height}
+          filename={shot.filename}
+          onClose={() => setShot(null)}
+        />
+      )}
     </section>
   );
 }

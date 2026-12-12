@@ -152,12 +152,9 @@ function Header({
   return (
     <header className="border-b border-hairline bg-card">
       <div className="flex items-center gap-2 px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="text-ink">
-            <circle cx="11" cy="11" r="7" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <span className="text-[13px] font-semibold tracking-tight text-fg">elaphos</span>
+        <div className="flex items-center gap-2">
+          <img src="/icon/48.png" alt="" width={20} height={20} className="rounded-[5px]" />
+          <span className="text-[13px] font-semibold tracking-tight text-fg">SEO Console</span>
         </div>
         <div className="flex-1" />
         <ThemeToggle theme={theme} onClick={onCycleTheme} />
@@ -211,12 +208,12 @@ const TABS: { id: TabId; label: string; count?: (r: PageReport) => number }[] = 
   { id: 'summary', label: 'Summary' },
   { id: 'audit', label: 'Audit' },
   { id: 'tools', label: 'Tools' },
-  { id: 'tech', label: 'Tech', count: (r) => r.technologies.length },
   { id: 'headings', label: 'Headings', count: (r) => r.headings.length },
-  { id: 'images', label: 'Images', count: (r) => r.images.length },
   { id: 'links', label: 'Links', count: (r) => r.links.total },
-  { id: 'social', label: 'Social' },
+  { id: 'images', label: 'Images', count: (r) => r.images.length },
   { id: 'schema', label: 'Schema', count: (r) => r.schema.length },
+  { id: 'social', label: 'Social' },
+  { id: 'tech', label: 'Tech', count: (r) => r.technologies.length },
 ];
 
 function TabBar({ active, onChange, report }: { active: TabId; onChange: (t: TabId) => void; report: PageReport }) {

@@ -92,35 +92,20 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
 
   return (
     <div className="space-y-4">
+      {/* Inspect & measure — passive, non-destructive, most used first */}
       <section className="space-y-2">
-        <SectionTitle>Content · reloads the page</SectionTitle>
-        <ToolRow
-          title="Disable JavaScript"
-          desc="Block JavaScript for this site — see the page the way crawlers do."
-          on={blocked.javascript}
-          onToggle={() => toggleContent('javascript')}
-        />
-        <ToolRow
-          title="Disable cookies"
-          desc="Stop this site from reading or setting cookies."
-          on={blocked.cookies}
-          onToggle={() => toggleContent('cookies')}
-        />
-        <ToolRow
-          title="Disable popups"
-          desc="Block pop-up windows opened by this site."
-          on={blocked.popups}
-          onToggle={() => toggleContent('popups')}
-        />
-      </section>
-
-      <section className="space-y-2">
-        <SectionTitle>Inspect &amp; overlays</SectionTitle>
+        <SectionTitle>Inspect &amp; measure</SectionTitle>
         <ToolRow
           title="Inspect element"
           desc="Hover to see any element's selector, box model, typography and matched CSS. Click to pin, Esc to exit."
           on={page.inspect}
           onToggle={() => togglePage('inspect')}
+        />
+        <ToolRow
+          title="Display ruler"
+          desc="Crosshair guides with an x/y readout; drag to measure a box in pixels."
+          on={page.ruler}
+          onToggle={() => togglePage('ruler')}
         />
         <ToolRow
           title="Outline headings"
@@ -134,16 +119,15 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
           on={page.links}
           onToggle={() => togglePage('links')}
         />
-        <ToolRow
-          title="Display ruler"
-          desc="Crosshair guides with an x/y readout; drag to measure a box in pixels."
-          on={page.ruler}
-          onToggle={() => togglePage('ruler')}
-        />
       </section>
 
+      {/* Colour eyedropper — part of inspection */}
+      <ColorPicker />
+
+      {/* Capture — screenshot studio */}
       <CaptureTools />
 
+      {/* Responsive preview */}
       <section className="space-y-2">
         <SectionTitle>Responsive viewer</SectionTitle>
         <button
@@ -170,10 +154,31 @@ export function ToolsPanel({ report, tabId }: { report: PageReport; tabId: numbe
         </button>
       </section>
 
-      <ColorPicker />
+      {/* Page control — alters & reloads the page, so last */}
+      <section className="space-y-2">
+        <SectionTitle>Page control · reloads the page</SectionTitle>
+        <ToolRow
+          title="Disable JavaScript"
+          desc="Block JavaScript for this site — see the page the way crawlers do."
+          on={blocked.javascript}
+          onToggle={() => toggleContent('javascript')}
+        />
+        <ToolRow
+          title="Disable cookies"
+          desc="Stop this site from reading or setting cookies."
+          on={blocked.cookies}
+          onToggle={() => toggleContent('cookies')}
+        />
+        <ToolRow
+          title="Disable popups"
+          desc="Block pop-up windows opened by this site."
+          on={blocked.popups}
+          onToggle={() => toggleContent('popups')}
+        />
+      </section>
 
       <p className="px-1 text-[11px] leading-snug text-muted-soft">
-        Content toggles are per-site and persist until turned off. Overlays reset when the page reloads.
+        Page control toggles are per-site and persist until turned off. Overlays reset when the page reloads.
       </p>
     </div>
   );
