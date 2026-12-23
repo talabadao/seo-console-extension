@@ -50,6 +50,7 @@ const dom: DomCollection = {
     cookies: '',
     markers: [],
   },
+  gtags: [],
 };
 
 const http: HttpRecord = {

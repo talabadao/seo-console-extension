@@ -29,6 +29,7 @@ export function buildReport(dom: DomCollection, http: HttpRecord | null): PageRe
     wordCount: dom.wordCount,
     vitals: dom.vitals,
     technologies: detectTech(dom.tech, httpView.headers),
+    gtags: dom.gtags ?? [],
     issues: [],
     counts: { error: 0, warning: 0, info: 0, pass: 0 },
     score: 100,

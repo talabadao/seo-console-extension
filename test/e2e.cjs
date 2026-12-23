@@ -16,6 +16,9 @@ const PAGE_HTML = `<!doctype html>
   <meta property="og:title" content="OG Title">
   <meta property="og:image" content="http://localhost:${PORT}/img.png">
   <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+  <script src="https://www.googletagmanager.com/gtm.js?id=GTM-TEST123"></script>
+  <script src="https://www.googletagmanager.com/gtag/js?id=G-E2ETEST001"></script>
+  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('config','G-E2ETEST001');ga('create','UA-99999-1','auto');</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Acme"}</script>
 </head>
 <body>
@@ -150,6 +153,11 @@ const assert = (name, ok) => {
   check('json-ld collected', dom && dom.schema.length === 1 && dom.schema[0].type === 'Organization');
   check('navStatus via Performance API', dom && (dom.navStatus === 200 || dom.navStatus === null));
   check('word count > 0', dom && dom.wordCount > 0);
+
+  console.log('\n[google tags]');
+  check('gtags: GTM container detected', dom && Array.isArray(dom.gtags) && dom.gtags.some((t) => t.type === 'gtm' && t.id === 'GTM-TEST123'));
+  check('gtags: GA4 measurement id detected', dom && dom.gtags.some((t) => t.type === 'ga4' && t.id === 'G-E2ETEST001'));
+  check('gtags: Universal Analytics flagged deprecated', dom && dom.gtags.some((t) => t.type === 'ua' && t.deprecated === true));
 
   console.log('\n[core web vitals]');
   check('vitals object present', !!(dom && dom.vitals));

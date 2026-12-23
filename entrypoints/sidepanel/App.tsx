@@ -6,12 +6,13 @@ import Summary from './components/Summary';
 import Audit from './components/Audit';
 import { ToolsPanel } from './components/Tools';
 import { TechPanel } from './components/Tech';
+import { TagsPanel } from './components/Tags';
 import { HeadingsPanel, ImagesPanel, LinksPanel, SchemaPanel, SocialPanel } from './components/Panels';
 import { MSG } from '@/lib/messaging';
 import { loadSettings } from '@/lib/settings';
 import type { AuditResult } from '@/lib/audit/types';
 
-type TabId = 'summary' | 'audit' | 'tools' | 'tech' | 'headings' | 'images' | 'links' | 'social' | 'schema';
+type TabId = 'summary' | 'audit' | 'tools' | 'tech' | 'tags' | 'headings' | 'images' | 'links' | 'social' | 'schema';
 type AuditState = { for: number; data: AuditResult | null; loading: boolean };
 type Theme = 'system' | 'light' | 'dark';
 
@@ -216,6 +217,7 @@ const TABS: { id: TabId; label: string; count?: (r: PageReport) => number }[] = 
   { id: 'schema', label: 'Schema', count: (r) => r.schema.length },
   { id: 'social', label: 'Social' },
   { id: 'tech', label: 'Tech', count: (r) => r.technologies.length },
+  { id: 'tags', label: 'Tags', count: (r) => r.gtags.length },
 ];
 
 function TabBar({ active, onChange, report }: { active: TabId; onChange: (t: TabId) => void; report: PageReport }) {
@@ -263,6 +265,8 @@ function TabContent({
       return <ToolsPanel report={report} tabId={tabId} />;
     case 'tech':
       return <TechPanel report={report} />;
+    case 'tags':
+      return <TagsPanel report={report} />;
     case 'headings':
       return <HeadingsPanel report={report} />;
     case 'images':

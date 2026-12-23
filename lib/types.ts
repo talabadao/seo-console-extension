@@ -113,6 +113,7 @@ export interface DomCollection {
   wordCount: number;
   vitals: Vitals;
   tech: import('./tech/types').TechSignals;
+  gtags: import('./gtags/types').GoogleTag[];
 }
 
 /** HTTP-side payload captured by the background service worker via webRequest. */
@@ -186,6 +187,7 @@ export interface PageReport {
   wordCount: number;
   vitals: Vitals;
   technologies: import('./tech/types').DetectedTech[];
+  gtags: import('./gtags/types').GoogleTag[];
   issues: Issue[];
   counts: Record<Severity, number>;
   score: number;

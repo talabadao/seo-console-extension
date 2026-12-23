@@ -6,6 +6,7 @@ import { collectLinks } from './links';
 import { collectSchema } from './schema';
 import { collectSocial } from './social';
 import { collectTech } from './tech';
+import { collectGtags } from './gtags';
 import { emptyVitals } from './vitals';
 
 export function collectPage(doc: Document, loc: Location, vitals: Vitals = emptyVitals()): DomCollection {
@@ -26,6 +27,7 @@ export function collectPage(doc: Document, loc: Location, vitals: Vitals = empty
     wordCount: collectWordCount(doc),
     vitals,
     tech: collectTech(doc),
+    gtags: collectGtags(doc),
   };
 }
 
