@@ -9,9 +9,9 @@ import {
   type AnalyzeResult,
 } from './analyze';
 import { useTags } from './useTags';
-import { BrandMark, HighlightContext, IconButton, cn, focusRing } from './components/ui';
-import Summary from './components/Summary';
-import type { AuditState, DetailId } from './components/Details';
+import { HighlightContext, IconButton, cn, focusRing } from './components/ui';
+import Summary, { type AuditState } from './components/Summary';
+import type { DetailId } from './components/Details';
 import { ToolsPanel } from './components/Tools';
 import { TechPanel } from './components/Tech';
 import { TagsPanel } from './components/Tags';
@@ -107,15 +107,16 @@ export default function App() {
 
   const { state: tags, retry: retryTags } = useTags(report, state.tab?.id ?? null, tab === 'tags');
 
-  // The audit makes extra requests, so it runs only once its section is open.
-  const wantsAudit = tab === 'summary' && open.has('audit');
+  // The audit makes extra requests (source HTML, robots.txt, sitemaps), so it runs
+  // only while the Summary, which shows it, is in view.
+  const wantsAudit = tab === 'summary';
   React.useEffect(() => {
     if (!wantsAudit || !report || tabIdRef.current == null) return;
     if (audit.for === report.collectedAt) return;
     const tid = tabIdRef.current;
     const forId = report.collectedAt;
     setAudit({ for: forId, data: null, loading: true });
-    runAudit(tid, report).then((data) => setAudit((a) => (a.for === forId ? { for: forId, data, loading: false } : a)));
+    runAudit(tid, report).catch(() => null).then((data) => setAudit((a) => (a.for === forId ? { for: forId, data, loading: false } : a)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsAudit, report]);
 
@@ -182,32 +183,26 @@ function Header({
   onCycleTheme: () => void;
 }) {
   return (
-    <header className="border-b border-hairline bg-card">
-      <div className="flex items-center gap-2 px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <BrandMark className="h-[18px] w-[18px] text-ink" />
-          <span className="text-[13px] font-semibold tracking-tight text-fg">SEO Console</span>
-        </div>
-        <div className="flex-1" />
-        <ThemeToggle theme={theme} onClick={onCycleTheme} />
-        <IconButton title="Hard reload (clear cache) and re-analyze" onClick={onReload}>
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className={loading ? 'animate-spin' : ''}
-          >
-            <path d="M23 4v6h-6M1 20v-6h6" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-        </IconButton>
+    // Chrome's side panel bar above already shows the name and icon.
+    <header className="flex items-center border-b border-hairline bg-card py-0.5 pl-3 pr-1.5">
+      <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted" title={url}>
+        {url}
       </div>
-      {url && (
-        <div className="truncate border-t border-hairline-soft px-3 py-1 font-mono text-[10.5px] text-muted">{url}</div>
-      )}
+      <ThemeToggle theme={theme} onClick={onCycleTheme} />
+      <IconButton title="Hard reload (clear cache) and re-analyze" onClick={onReload}>
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          className={loading ? 'animate-spin' : ''}
+        >
+          <path d="M23 4v6h-6M1 20v-6h6" />
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+        </svg>
+      </IconButton>
     </header>
   );
 }

@@ -3,6 +3,7 @@ import type { PageReport } from '@/lib/types';
 import type { DetectedTech, TechCategory } from '@/lib/tech/types';
 import { CATEGORY_ORDER } from '@/lib/tech/types';
 import { TECH_ICONS } from '@/lib/tech/icons';
+import { TECH_LOGOS } from '@/lib/tech/logos';
 import { Badge, Empty, SectionTitle } from './ui';
 
 export function TechPanel({ report }: { report: PageReport }) {
@@ -43,10 +44,18 @@ export function TechPanel({ report }: { report: PageReport }) {
   );
 }
 
-/** Brand logo (bundled from the CC0 Simple Icons set) for a detected technology,
- * shown on a light tile so coloured and near-black marks read in both themes.
+/** Bundled brand logo for a detected technology: the full-colour file when there is
+ * one, else the single-colour Simple Icons mark. Shown on a light tile so coloured and near-black marks read in both themes.
  * Falls back to a letter badge when no logo is available. */
 function TechIcon({ name }: { name: string }) {
+  const logo = TECH_LOGOS[name];
+  if (logo) {
+    return (
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-hairline bg-white">
+        <img src={`/tech/${logo}`} alt="" className="h-[18px] w-[18px] object-contain" />
+      </span>
+    );
+  }
   const ic = TECH_ICONS[name];
   if (ic) {
     return (

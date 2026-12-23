@@ -1,5 +1,8 @@
 import { detectTech } from '../lib/tech/detect';
 import type { TechSignals } from '../lib/tech/types';
+import { RULES } from '../lib/tech/rules';
+import { TECH_ICONS } from '../lib/tech/icons';
+import { TECH_LOGOS } from '../lib/tech/logos';
 
 let pass = 0;
 let total = 0;
@@ -62,6 +65,9 @@ check('PHP detected + version', get('PHP')?.version === '8.2.1');
 check('Cloudflare detected (cf-ray)', has('Cloudflare'));
 check('no duplicate names', new Set(techs.map((t) => t.name)).size === techs.length);
 check('empty signals → nothing', detectTech({ ...sig, scripts: [], scriptIds: [], links: [], generators: [], metas: {}, cookies: '', markers: [], headHtml: '', bodyClass: '', htmlClass: '' }, {}).length === 0);
+
+const bare = RULES.map((r) => r.name).filter((n) => !TECH_LOGOS[n] && !TECH_ICONS[n]);
+check(`every technology has a logo${bare.length ? `: missing ${bare.join(', ')}` : ''}`, bare.length === 0);
 
 console.log(`\n${pass}/${total} checks passed`);
 if (pass !== total) throw new Error(`${total - pass} check(s) failed`);

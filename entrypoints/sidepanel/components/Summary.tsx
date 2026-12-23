@@ -1,19 +1,26 @@
 import React from 'react';
 import type { PageReport, VitalName } from '@/lib/types';
+import type { AuditResult } from '@/lib/audit/types';
 import { getSettings } from '@/lib/settings';
 import { VITAL_META, formatVital } from '@/lib/vitals';
 import { Badge, cn, CopyButton, SectionTitle, Stat, StatusPill } from './ui';
+import Audit from './Audit';
 import { Details, type DetailsProps } from './Details';
 
-export default function Summary(props: DetailsProps) {
-  const { report } = props;
+export type AuditState = { for: number; data: AuditResult | null; loading: boolean };
+
+export default function Summary({ audit, ...details }: DetailsProps & { audit: AuditState | null }) {
+  const { report } = details;
   return (
     <div className="space-y-5">
-      <Common report={report} />
-      <Details {...props} />
       <ResponseBlock report={report} />
+      <Common report={report} />
+      <Details {...details} />
       <VitalsBlock report={report} />
-      <SerpPreview report={report} />
+      <section>
+        <SectionTitle>Audit</SectionTitle>
+        <Audit audit={audit?.data ?? null} loading={!audit || audit.loading} />
+      </section>
     </div>
   );
 }
@@ -94,13 +101,6 @@ function ResponseBlock({ report }: { report: PageReport }) {
 
   return (
     <section>
-      <SectionTitle
-        right={
-          !http.fromWebRequest && http.status != null ? <Badge tone="neutral">via Performance API</Badge> : undefined
-        }
-      >
-        Response
-      </SectionTitle>
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Status" value={http.status ?? '—'} tone={tone} />
         <Stat label="Redirects" value={http.redirectCount} />
@@ -130,6 +130,10 @@ function ResponseBlock({ report }: { report: PageReport }) {
           </div>
         )}
       </div>
+
+      {!http.fromWebRequest && http.status != null && (
+        <p className="mt-1.5 text-[11px] text-muted">Status read from the Performance API; reload for full headers.</p>
+      )}
 
       {http.xRobotsTag && (
         <div className="mt-2 text-[12px] text-body">
@@ -172,47 +176,5 @@ function VitalsBlock({ report }: { report: PageReport }) {
       </div>
       {!has && <p className="mt-1.5 text-[11px] text-muted">No timing data (reload the page to measure). INP needs an interaction.</p>}
     </section>
-  );
-}
-
-// ── Search preview (moved to the bottom) ────────────────────────────────────
-function SerpPreview({ report }: { report: PageReport }) {
-  const { meta } = report;
-  const s = getSettings();
-  return (
-    <section>
-      <SectionTitle>Search preview</SectionTitle>
-      <div className="space-y-3 rounded-lg border border-hairline bg-card p-3">
-        <div>
-          <div className="truncate text-[15px] text-[color:var(--serp-title)]">{meta.title || '(no title)'}</div>
-          <div className="truncate text-[12px] text-[color:var(--serp-url)]">{report.finalUrl}</div>
-          <PixelBar value={meta.titlePixelWidth} max={s.titleMaxPx} chars={meta.titleLength} label="Title" />
-        </div>
-        <div>
-          <div className="text-[12px] leading-snug text-body">
-            {meta.description || <span className="text-muted-soft">No meta description.</span>}
-          </div>
-          <PixelBar value={meta.descriptionPixelWidth} max={s.descMaxPx} chars={meta.descriptionLength} label="Description" />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function PixelBar({ value, max, chars, label }: { value: number; max: number; chars: number; label: string }) {
-  const pct = Math.min(100, (value / max) * 100);
-  const over = value > max;
-  return (
-    <div className="mt-1.5">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline-soft">
-        <div className={cn('h-full rounded-full transition-all', over ? 'bg-error' : 'bg-success')} style={{ width: `${pct}%` }} />
-      </div>
-      <div className="mt-1 flex justify-between text-[10px] text-muted">
-        <span>{label}</span>
-        <span className={cn('tnum', over && 'text-error')}>
-          {value}px / {max}px · {chars} chars
-        </span>
-      </div>
-    </div>
   );
 }

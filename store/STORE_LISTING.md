@@ -29,8 +29,8 @@ page in your active tab — no sign-in, no account, nothing leaves your browser.
 OVERVIEW
 • SEO score with a clear Errors / Warnings / Notices breakdown
 • HTTP status, redirect chain and response headers (X-Robots-Tag, content type)
-• Google-style search preview that measures the title and description in PIXELS
-  (not characters) against Google's desktop truncation limits
+• Flags titles and descriptions too wide for Google's results, measured in PIXELS
+  (not characters)
 • Core Web Vitals (LCP, INP, CLS, FCP, TTFB), rated against Google's thresholds
 
 ON-PAGE

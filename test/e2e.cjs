@@ -1,3 +1,4 @@
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -326,9 +327,14 @@ const assert = (name, ok) => {
     const el = document.querySelector('[role=tablist]');
     return el.scrollWidth <= el.clientWidth;
   })));
+  const summary = panel.getByRole('tabpanel');
+  await summary.getByText('Allowed for Googlebot').waitFor({ timeout: 8000 }).catch(() => {});
+  const order = await summary.innerText();
+  check('Summary shows the response first', /^\s*STATUS\s+200/i.test(order));
+  check('Summary shows Core Web Vitals and the audit without a click', /core web vitals[\s\S]*audit[\s\S]*Allowed for Googlebot/i.test(order));
+  check('the name is not repeated under the Chrome panel bar', !(await panel.locator('header').innerText()).includes('SEO Console'));
   const section = (name) => panel.getByRole('button', { name, expanded: false });
   for (const [name, text] of [
-    [/^Audit/, 'robots.txt'],
     [/^Headings/, 'Skipped level heading'],
     [/^Links/, 'External blank'],
     [/^Images/, 'Missing alt 1'],
@@ -355,6 +361,18 @@ const assert = (name, ok) => {
   check('wrapped Google Ads not seen here', /Not on this page/.test(line('AW-825793576')));
   const loose = await panel.locator('section', { hasText: 'Not in a GTM container' }).innerText();
   check('tag outside GTM listed separately', /UA-99999-1/.test(loose) && !/G-E2ETEST001/.test(loose));
+
+  const logos = [...fs.readFileSync(path.join(__dirname, '../lib/tech/logos.ts'), 'utf8').matchAll(/'([\w-]+\.(?:svg|png))'/g)].map((m) => m[1]);
+  const unloadable = await panel.evaluate(async (files) => {
+    const bad = [];
+    for (const f of files) {
+      const img = new Image();
+      img.src = `/tech/${f}`;
+      await img.decode().catch(() => bad.push(f));
+    }
+    return bad;
+  }, logos);
+  check(`every bundled logo loads${unloadable.length ? `: ${unloadable}` : ` (${logos.length})`}`, logos.length > 0 && !unloadable.length);
   await panel.close();
 
   // ── Responsive viewer: DNR strips X-Frame-Options / CSP so pages still frame ──

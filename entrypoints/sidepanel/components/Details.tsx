@@ -1,33 +1,22 @@
 import React from 'react';
 import type { PageReport } from '@/lib/types';
-import type { AuditResult } from '@/lib/audit/types';
-import Audit from './Audit';
 import { HeadingsPanel, ImagesPanel, LinksPanel, SchemaPanel, SocialPanel } from './Panels';
 import { cn, focusRing } from './ui';
 
-export type DetailId = 'audit' | 'headings' | 'links' | 'images' | 'schema' | 'social';
-export type AuditState = { for: number; data: AuditResult | null; loading: boolean };
+export type DetailId = 'headings' | 'links' | 'images' | 'schema' | 'social';
 
 export interface DetailsProps {
   report: PageReport;
   tabId: number;
-  /** Audit for this page, or null until its section has been opened. */
-  audit: AuditState | null;
   open: ReadonlySet<DetailId>;
   onToggle: (id: DetailId) => void;
 }
 
-type Hint = { text: string; tone?: 'warning' | 'error' | 'success' };
+type Hint = { text: string; tone?: 'warning' | 'error' };
 
 /** The page's parts as rows that open in place: the headline shows without opening. */
-export function Details({ report, tabId, audit, open, onToggle }: DetailsProps) {
+export function Details({ report, tabId, open, onToggle }: DetailsProps) {
   const rows: { id: DetailId; label: string; count?: number; hint: Hint; body: React.ReactNode }[] = [
-    {
-      id: 'audit',
-      label: 'Audit',
-      hint: auditHint(audit),
-      body: <Audit audit={audit?.data ?? null} loading={!audit || audit.loading} />,
-    },
     {
       id: 'headings',
       label: 'Headings',
@@ -119,7 +108,7 @@ function Detail({
         <span
           className={cn(
             'tnum min-w-0 flex-1 truncate text-right text-[11.5px]',
-            hint.tone === 'warning' ? 'text-warning' : hint.tone === 'error' ? 'text-error' : hint.tone === 'success' ? 'text-success' : 'text-muted',
+            hint.tone === 'warning' ? 'text-warning' : hint.tone === 'error' ? 'text-error' : 'text-muted',
           )}
         >
           {hint.text}
@@ -144,13 +133,6 @@ function Detail({
       </div>
     </div>
   );
-}
-
-function auditHint(audit: AuditState | null): Hint {
-  if (!audit) return { text: 'Indexability, robots.txt, source' };
-  if (!audit.data) return { text: 'Checking…' };
-  const { indexable } = audit.data.indexability;
-  return { text: indexable ? 'Indexable' : 'Not indexable', tone: indexable ? 'success' : 'error' };
 }
 
 function headingHint({ headings }: PageReport): Hint {

@@ -1,8 +1,8 @@
 # SEO Console
 
 A Chrome (Manifest V3) extension that inspects on-page SEO for the active tab and
-shows everything in a **Side Panel**: HTTP status & redirects, meta tags, a
-pixel-accurate SERP preview, heading outline, images, links, Open Graph /
+shows everything in a **Side Panel**: HTTP status & redirects, meta tags,
+heading outline, images, links, Open Graph /
 Twitter cards, JSON-LD structured data, an indexability & robots.txt audit, a
 rendered-vs-source diff, and a broken-link checker — with a rules engine that
 flags issues and lets you click any finding to highlight the element on the page.
@@ -22,7 +22,7 @@ Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 |------|---------|
 | **HTTP** | Status code (2xx/3xx/4xx/5xx), redirect chain, `X-Robots-Tag`, `Content-Type`. Captured via `chrome.webRequest`; falls back to the Performance API. |
 | **Meta** | `title`, `description`, `canonical`, `robots`, `lang`, `charset`, `viewport`, `hreflang`. |
-| **SERP preview** | Title/description measured in **pixels** (not characters) against Google's desktop truncation budget — far more accurate for accented text. |
+| **Title & description length** | Measured in **pixels** (not characters) against Google's desktop truncation budget, and flagged in the Summary when too wide. |
 | **Headings** | Full H1–H6 outline, click-to-highlight, with checks for missing/multiple H1, skipped levels, empty headings. |
 | **Images** | Missing `alt`, empty `alt` (decorative), missing `width`/`height` (CLS), format, natural size, transfer size, large-image flag. |
 | **Links** | Internal vs external, `nofollow`/`sponsored`/`ugc`, empty anchor text, `target="_blank"` without `rel="noopener"`, generic anchors. Filter + counts. |
@@ -39,14 +39,14 @@ Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 | **Settings** *(Phase 3)* | Adjustable rule thresholds (title/description pixel budgets, large-image size), saved to `chrome.storage.local`; the page re-scores on save. |
 | **Page tools** *(v1.1)* | A Tools tab: toggle **Disable JavaScript** for the site (via `chrome.contentSettings`, reloads the page so you see it as a crawler does) and **Outline headings** (a colour-coded, labelled border on every H1–H6). |
 | **Image previews** *(v1.1)* | The Images tab shows an inline thumbnail and the full URL (with copy) of every image. |
-| **Technology detection** *(v1.2)* | A Tech tab that fingerprints the page's stack (CMS, frameworks, JS libraries, analytics, ads, CDN, server, WordPress plugins…) from script/link URLs, response headers and markup — grouped by category with versions and bundled brand logos ([Simple Icons](https://simpleicons.org), CC0; no external requests). |
+| **Technology detection** *(v1.2)* | A Tech tab that fingerprints the page's stack (CMS, frameworks, JS libraries, analytics, ads, CDN, server, WordPress plugins…) from script/link URLs, response headers and markup — grouped by category with versions and bundled brand logos (sources in `public/tech/SOURCES.md`; no external requests). |
 | **Summary copy + sized headings** *(v1.2)* | Copy buttons on canonical/title/description/robots; the Headings outline sizes text by level (H1 largest → H6 smallest). |
 | **More page tools** *(v1.3)* | Tools tab adds Disable cookies, Disable popups (content settings), Outline links (solid follow / dashed nofollow) and a Display ruler (crosshair + drag-to-measure). |
 | **UI polish** *(v1.3)* | Brand logos for most detected techs; Links show follow (solid) vs nofollow (dashed) borders; Headings wrap long text; Audit values wrap fully with copy buttons; the header is slimmed to theme + hard-reload (Ctrl+Shift+R equivalent). |
 | **Google tags** *(v2.4)* | The Tags tab nests GA4, Google Ads, Floodlight and UA tags under the **GTM container that wraps them**, read from each container's published `gtm.js` (`lib/gtags/container.ts`). Status per tag: *Hit sent* (a measurement request was seen), *Loaded*, or *Not on this page* (only set up in the container). |
 
-Four tabs, all visible at any panel width: **Summary · Tags · Tech · Tools**. Audit, Headings, Links, Images, Schema
-and Social are sections of the Summary that open in place.
+Four tabs, all visible at any panel width: **Summary · Tags · Tech · Tools**. The Summary shows the response, the
+overview, Core Web Vitals and the audit; Headings, Links, Images, Schema and Social are rows in it that open in place.
 
 The Summary leads with a COMMON overview (doctype, lang, content type, canonical,
 title/description with character counts, robots…) and a visual redirect trace with
