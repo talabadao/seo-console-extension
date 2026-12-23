@@ -1,4 +1,4 @@
-// Phase 2 audit data model: rendered-vs-source diff, robots.txt / indexability,
+// Phase 2 audit data model: rendered-vs-source diff, robots.txt,
 // sitemaps, and broken-link checking.
 
 /** The comparable subset of a page, collected from the *raw* server HTML. */
@@ -33,6 +33,8 @@ export interface DiffRow {
 export interface RobotsRule {
   allow: boolean;
   path: string;
+  /** 1-based line in the file. */
+  line: number;
 }
 export interface RobotsGroup {
   agents: string[];
@@ -49,37 +51,32 @@ export interface RobotsCheck {
   /** Whether the current URL is crawlable for Googlebot per robots.txt. */
   allowed: boolean;
   matchedRule: string | null;
+  matchedLine: number | null;
   /** The user-agent group that matched ("googlebot" or "*"). */
   appliedGroup: string | null;
   sitemaps: string[];
 }
 
-export interface IndexSignal {
-  label: string;
-  source: string;
-  blocked: boolean;
+export interface BotAccess {
+  name: string;
+  allowed: boolean;
+  /** The rule that decides; null when none matches, which means allowed. */
+  rule: string | null;
 }
 
-export interface Indexability {
-  indexable: boolean;
-  verdict: string;
-  signals: IndexSignal[];
+/** robots.txt as fetched, with who may crawl this page. */
+export interface RobotsReport extends RobotsCheck {
+  url: string;
+  text: string;
+  bots: BotAccess[];
 }
 
 export type ProbeState = 'ok' | 'redirect' | 'broken' | 'unknown' | 'checking';
 
-export interface SitemapInfo {
-  url: string;
-  state: ProbeState;
-  status: number | null;
-}
-
 export interface AuditResult {
   source: SourceSnapshot;
   diffs: DiffRow[];
-  robots: RobotsCheck;
-  indexability: Indexability;
-  sitemaps: SitemapInfo[];
+  robots: RobotsReport;
 }
 
 // ── Broken-link checking ──────────────────────────────────────────────────

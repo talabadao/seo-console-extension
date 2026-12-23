@@ -118,38 +118,6 @@ export function Badge({
   );
 }
 
-export function ScoreRing({ score, size = 72 }: { score: number; size?: number }) {
-  const stroke = 6;
-  const r = (size - stroke) / 2;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - score / 100);
-  const color = score >= 80 ? 'var(--sev-success)' : score >= 50 ? 'var(--sev-warning)' : 'var(--sev-error)';
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90" style={{ width: size, height: size }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--brand-hairline)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset .5s ease' }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center">
-        <span className="tnum text-[22px] font-semibold tracking-tight" style={{ color }}>
-          {score}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 export function IconButton({
   title,
   onClick,
@@ -226,10 +194,6 @@ export function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function truncate(s: string, n = 70): string {
-  return s.length > n ? s.slice(0, n - 1) + '…' : s;
-}
-
 export function CopyButton({ value, title = 'Copy' }: { value: string; title?: string }) {
   const [done, setDone] = React.useState(false);
   const copy = async () => {
@@ -263,19 +227,114 @@ export function CopyButton({ value, title = 'Copy' }: { value: string; title?: s
   );
 }
 
-/** Coloured status pill used in the redirect trace (200 green, 3xx amber, 4xx/5xx red). */
-export function StatusPill({ status }: { status: number | null }) {
-  const cls =
-    status == null
-      ? 'bg-hover text-muted'
-      : status >= 500 || status >= 400
-        ? 'bg-error text-on-ink'
-        : status >= 300
-          ? 'bg-warning text-on-ink'
-          : 'bg-success text-on-ink';
+export type Tone = 'good' | 'warn' | 'bad' | 'none';
+
+const PILL: Record<Tone, string> = {
+  good: 'bg-fill-good text-white',
+  warn: 'bg-fill-warn text-white',
+  bad: 'bg-fill-bad text-white',
+  none: 'bg-hover text-muted',
+};
+
+/** Solid verdict: status codes, index/follow, speed. Everything else uses <Say>. */
+export function Pill({ tone, wide, title, children }: { tone: Tone; wide?: boolean; title?: string; children: React.ReactNode }) {
   return (
-    <span className={cn('tnum inline-flex h-6 min-w-[2.4rem] items-center justify-center rounded-md px-1.5 text-[11px] font-bold', cls)}>
-      {status ?? 'ERR'}
+    <span
+      title={title}
+      className={cn(
+        'tnum inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md font-semibold',
+        wide ? 'h-7 w-full text-[12.5px]' : 'h-5 px-1.5 text-[11px]',
+        PILL[tone],
+      )}
+    >
+      {children}
     </span>
+  );
+}
+
+const SAY: Record<Tone, string> = { good: 'text-success', warn: 'text-warning', bad: 'text-error', none: 'text-body' };
+
+/** A verdict in coloured text, for everything that should not shout. */
+export function Say({ tone, className, children }: { tone: Tone; className?: string; children: React.ReactNode }) {
+  return <span className={cn('tnum text-[12px] font-medium', SAY[tone], className)}>{children}</span>;
+}
+
+export function statusTone(status: number | null): Tone {
+  if (status == null) return 'none';
+  return status >= 400 ? 'bad' : status >= 300 ? 'warn' : 'good';
+}
+
+export function StatusPill({ status }: { status: number | null }) {
+  return <Pill tone={statusTone(status)}>{status ?? '—'}</Pill>;
+}
+
+export function Chevron({ open, className }: { open?: boolean; className?: string }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={cn('shrink-0 transition-transform duration-200', open && 'rotate-180', className ?? 'text-muted-soft')}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function Spinner({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="animate-spin">
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+    </svg>
+  );
+}
+
+/** A card, and the bordered list used inside opened sections. */
+export const cardClass = 'rounded-xl border border-hairline bg-card shadow-[var(--brand-elevation-rest)]';
+export const listClass = 'divide-y divide-hairline-soft rounded-lg border border-hairline bg-card';
+
+export function TextButton({ onClick, children, className }: { onClick: () => void; children: React.ReactNode; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn('rounded text-[12px] font-medium text-accent hover:underline', focusRing, className)}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** First few rows, then a button for the rest. Give it a new `key` to start over. */
+export function MoreList<T>({
+  items,
+  first,
+  step = 100,
+  render,
+}: {
+  items: T[];
+  first: number;
+  step?: number;
+  render: (item: T, i: number) => React.ReactNode;
+}) {
+  const [n, setN] = React.useState(first);
+  // Do not hide just one or two rows behind a button.
+  const shown = items.length <= n + 2 ? items.length : n;
+  const next = Math.min(step, items.length - shown);
+  return (
+    <div className={listClass}>
+      {items.slice(0, shown).map(render)}
+      {next > 0 && (
+        <TextButton onClick={() => setN(shown + step)} className="w-full px-2.5 py-2 text-left">
+          Show {next} more
+        </TextButton>
+      )}
+    </div>
   );
 }

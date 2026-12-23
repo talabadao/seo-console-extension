@@ -1,188 +1,204 @@
 import React from 'react';
-import type { ImageInfo, LinkInfo, PageReport } from '@/lib/types';
-import type { LinkResult } from '@/lib/audit/types';
+import type { ImageInfo, LinkInfo, PageReport, SchemaItem } from '@/lib/types';
+import type { AuditResult, DiffRow, LinkResult, ProbeState } from '@/lib/audit/types';
+import { summarizeDiff } from '@/lib/audit/diff';
+import { schemaViews, type SchemaView } from '@/lib/schema-view';
+import { getSettings } from '@/lib/settings';
+import { compareUrls, pathOf } from '@/lib/url';
 import { onLinkEvents, startLinkCheck } from '../analyze';
-import { Badge, cn, CopyButton, Empty, focusRing, LocateButton, SectionTitle, Stat } from './ui';
-import { ProbeBadge } from './Audit';
+import { Section, type OpenState } from './Section';
+import { cn, CopyButton, focusRing, listClass, LocateButton, MoreList, Pill, Say, TextButton, useHighlight, type Tone } from './ui';
 
-// Decreasing text size per heading level, for a readable visual hierarchy.
-const HEADING_SIZE: Record<number, number> = { 1: 16, 2: 14.5, 3: 13.5, 4: 12.5, 5: 11.5, 6: 11 };
+type Props = OpenState & { report: PageReport };
+const num = (n: number) => n.toLocaleString('en-US');
+const Muted = ({ children }: { children: React.ReactNode }) => <span className="truncate text-[12px] text-muted">{children}</span>;
 
-// ---------------------------------------------------------------- Headings ---
-export function HeadingsPanel({ report }: { report: PageReport }) {
-  const { headings } = report;
-  if (!headings.length) return <Empty>No headings on this page.</Empty>;
-  const byLevel = [1, 2, 3, 4, 5, 6].map((lvl) => headings.filter((h) => h.level === lvl).length);
+// ── Images ──────────────────────────────────────────────────────────────────
+type ImgFilter = 'noalt' | 'all' | 'nodim' | 'large';
+const THUMBS = 7;
+const noDimensions = (i: ImageInfo) => i.widthAttr == null || i.heightAttr == null;
+
+export function ImagesSection({ report, ...s }: Props) {
+  const { images } = report;
+  if (!images.length) return <Section id="images" label="Images" count={0} value={<Muted>None on this page</Muted>} {...s} />;
+  const noAlt = images.filter((i) => !i.hasAltAttr);
+  const strip = noAlt.length ? noAlt : images;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5">
-        {byLevel.map((n, i) => (
-          <Badge key={i} tone={i === 0 && n !== 1 ? 'warning' : 'neutral'}>
-            H{i + 1} · {n}
-          </Badge>
-        ))}
-      </div>
-      <ul className="space-y-2">
-        {headings.map((h, i) => (
-          <li key={i} className="group flex items-start gap-2 rounded-md px-1 py-1 hover:bg-hover">
-            <span style={{ width: (h.level - 1) * 14 }} className="shrink-0" />
-            <span
-              className={cn(
-                'mt-[3px] shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
-                h.level === 1 ? 'bg-info-soft text-accent' : 'bg-hover text-muted',
-              )}
-            >
-              H{h.level}
-            </span>
-            <span
-              className={cn('min-w-0 flex-1 break-words leading-relaxed', h.level === 1 ? 'font-medium text-fg' : 'text-body')}
-              style={{ fontSize: HEADING_SIZE[h.level] }}
-            >
-              {h.text || <span className="text-warning">(empty)</span>}
-            </span>
-            <span className="mt-0.5 shrink-0">
-              <LocateButton selector={h.selector} />
-            </span>
-          </li>
-        ))}
-      </ul>
+    <Section
+      id="images"
+      label="Images"
+      count={images.length}
+      value={noAlt.length ? <Say tone="warn">{noAlt.length} missing alt</Say> : <Say tone="good">All have alt</Say>}
+      below={<Thumbs images={strip} />}
+      {...s}
+    >
+      <ImagesDetail key={report.collectedAt} images={images} noAlt={noAlt.length} />
+    </Section>
+  );
+}
+
+/** The images that need alt text (or simply the first ones), each one a jump to its place on the page. */
+function Thumbs({ images }: { images: ImageInfo[] }) {
+  const highlight = useHighlight();
+  const extra = images.length - THUMBS;
+  const shown = extra > 0 ? images.slice(0, THUMBS - 1) : images;
+  return (
+    <div className="grid grid-cols-7 gap-1.5">
+      {shown.map((img, i) => (
+        <button
+          key={i}
+          type="button"
+          title={`Show on the page: ${fileName(img.src)}`}
+          onClick={() => highlight(img.selector)}
+          className={cn('overflow-hidden rounded-md', focusRing)}
+        >
+          <Thumb src={img.src} className="aspect-square w-full" />
+        </button>
+      ))}
+      {extra > 0 && (
+        <span className="tnum grid aspect-square place-items-center rounded-md bg-hover text-[12px] font-medium text-body">+{extra + 1}</span>
+      )}
     </div>
   );
 }
 
-// ------------------------------------------------------------------ Images ---
-type ImgFilter = 'all' | 'noalt' | 'nodim';
-export function ImagesPanel({ report }: { report: PageReport }) {
-  const [filter, setFilter] = React.useState<ImgFilter>('all');
-  const { images } = report;
-  if (!images.length) return <Empty>No images on this page.</Empty>;
-
-  const shown = images.filter((img) => {
-    if (filter === 'noalt') return !img.hasAltAttr;
-    if (filter === 'nodim') return img.widthAttr == null || img.heightAttr == null;
-    return true;
-  });
-  const noAlt = images.filter((i) => !i.hasAltAttr).length;
-  const noDim = images.filter((i) => i.widthAttr == null || i.heightAttr == null).length;
-
+function Thumb({ src, className }: { src: string; className: string }) {
+  const [broken, setBroken] = React.useState(false);
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="Images" value={images.length} />
-        <Stat label="No alt" value={noAlt} tone={noAlt ? 'text-warning' : undefined} />
-        <Stat label="No dim." value={noDim} tone={noDim ? 'text-info' : undefined} />
-      </div>
-      <FilterRow
+    <span className={cn('grid place-items-center overflow-hidden rounded-md bg-hover', className)}>
+      {src && !broken ? (
+        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+      ) : (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-muted-soft">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="9" cy="9" r="2" />
+          <path d="m21 15-5-5L5 21" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function ImagesDetail({ images, noAlt }: { images: ImageInfo[]; noAlt: number }) {
+  const [filter, setFilter] = React.useState<ImgFilter>(noAlt ? 'noalt' : 'all');
+  const limit = getSettings().imageLargeKB;
+  const tests: Record<ImgFilter, (i: ImageInfo) => boolean> = {
+    noalt: (i) => !i.hasAltAttr,
+    all: () => true,
+    nodim: noDimensions,
+    large: (i) => (i.transferSize ?? 0) > limit * 1024,
+  };
+  const count = (f: ImgFilter) => images.filter(tests[f]).length;
+  return (
+    <div className="space-y-2">
+      <Filters
         options={[
-          ['all', `All ${images.length}`],
-          ['noalt', `Missing alt ${noAlt}`],
-          ['nodim', `No dimensions ${noDim}`],
+          ['noalt', 'Missing alt', count('noalt')],
+          ['all', 'All', images.length],
+          ['nodim', 'No dimensions', count('nodim')],
+          ['large', `Over ${limit} KB`, count('large')],
         ]}
         value={filter}
-        onChange={(v) => setFilter(v as ImgFilter)}
+        onChange={setFilter}
       />
-      <ul className="space-y-1">
-        {shown.map((img, i) => (
-          <ImageRow key={i} img={img} />
-        ))}
-      </ul>
+      <MoreList key={filter} items={images.filter(tests[filter])} first={20} render={(img, i) => <ImageRow key={i} img={img} />} />
     </div>
   );
 }
 
 function ImageRow({ img }: { img: ImageInfo }) {
-  const [broken, setBroken] = React.useState(false);
+  const facts = [
+    img.naturalWidth > 0 && `${img.naturalWidth}×${img.naturalHeight}`,
+    !!img.transferSize && kb(img.transferSize),
+    img.format,
+    img.loading === 'lazy' && 'lazy',
+    noDimensions(img) && 'no width or height',
+  ].filter(Boolean);
   return (
-    <li className="flex items-start gap-2.5 rounded-lg border border-hairline bg-card p-2">
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-hairline-soft bg-[var(--brand-hairline-soft)]">
-        {img.src && !broken ? (
-          <img
-            src={img.src}
-            alt=""
-            loading="lazy"
-            onError={() => setBroken(true)}
-            className="h-full w-full object-contain"
-          />
-        ) : (
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-muted-soft">
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-            <circle cx="9" cy="9" r="2" />
-            <path d="m21 15-5-5L5 21" />
-          </svg>
-        )}
-      </div>
+    <div className="flex items-center gap-2.5 p-2">
+      <Thumb src={img.src} className="h-11 w-11 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-1">
-          <a
-            href={img.src}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn('min-w-0 flex-1 break-all font-mono text-[11px] text-accent hover:underline', focusRing)}
-          >
-            {img.src || '(no src)'}
-          </a>
-          {img.src && <CopyButton value={img.src} title="Copy image URL" />}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {img.hasAltAttr ? (
-            img.alt ? (
-              <Badge tone="success">alt ✓</Badge>
-            ) : (
-              <Badge tone="info">alt=""</Badge>
-            )
-          ) : (
-            <Badge tone="warning">no alt</Badge>
-          )}
-          {(img.widthAttr == null || img.heightAttr == null) && <Badge tone="info">no w/h</Badge>}
-          {img.format && <Badge tone="neutral">{img.format}</Badge>}
-          {img.naturalWidth > 0 && (
-            <Badge tone="neutral">
-              {img.naturalWidth}×{img.naturalHeight}
-            </Badge>
-          )}
-          {img.transferSize != null && img.transferSize > 0 && (
-            <Badge tone={img.transferSize > 100 * 1024 ? 'warning' : 'neutral'}>{kb(img.transferSize)}</Badge>
-          )}
-          {img.loading === 'lazy' && <Badge tone="neutral">lazy</Badge>}
-        </div>
+        <a
+          href={img.src || undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={img.src}
+          className={cn('block truncate rounded text-[12.5px] font-medium text-fg hover:underline', focusRing)}
+        >
+          {fileName(img.src)}
+        </a>
+        <div className="tnum truncate text-[11px] text-muted">{facts.join(', ')}</div>
+        {img.alt && <div className="break-words text-[11.5px] leading-snug text-body">“{img.alt}”</div>}
       </div>
-      <LocateButton selector={img.selector} />
-    </li>
+      {!img.hasAltAttr ? (
+        <Say tone="warn" className="shrink-0">
+          No alt
+        </Say>
+      ) : (
+        !img.alt && <span className="shrink-0 text-[11.5px] text-muted">Empty alt</span>
+      )}
+      <span className="flex shrink-0">
+        {img.src && <CopyButton value={img.src} title="Copy image URL" />}
+        <LocateButton selector={img.selector} />
+      </span>
+    </div>
   );
 }
 
-// ------------------------------------------------------------------- Links ---
-type LinkFilter = 'all' | 'internal' | 'external' | 'nofollow' | 'broken';
-export function LinksPanel({ report, tabId }: { report: PageReport; tabId: number }) {
+// ── Links ───────────────────────────────────────────────────────────────────
+type LinkFilter = 'all' | 'broken' | 'redirect' | 'internal' | 'external' | 'nofollow';
+
+export function LinksSection({ report, tabId, ...s }: Props & { tabId: number }) {
+  const { links } = report;
+  if (!links.total) return <Section id="links" label="Links" count={0} value={<Muted>None on this page</Muted>} {...s} />;
+  return (
+    <Section
+      id="links"
+      label="Links"
+      count={links.total}
+      value={
+        // The plain counts give way first, so the warning is never cut off.
+        <>
+          <Say tone="none" className="truncate">
+            {[links.internal && `${num(links.internal)} internal`, links.external && `${num(links.external)} external`].filter(Boolean).join(', ')}
+            {links.nofollow > 0 && ','}
+          </Say>
+          {links.nofollow > 0 && (
+            <Say tone="warn" className="-ml-0.5 shrink-0">
+              {num(links.nofollow)} nofollow
+            </Say>
+          )}
+        </>
+      }
+      {...s}
+    >
+      <LinksDetail key={report.collectedAt} report={report} tabId={tabId} />
+    </Section>
+  );
+}
+
+const PROBE: Record<ProbeState, Tone> = { ok: 'good', redirect: 'warn', broken: 'bad', unknown: 'none', checking: 'none' };
+
+function LinksDetail({ report, tabId }: { report: PageReport; tabId: number }) {
   const { links } = report;
   const [filter, setFilter] = React.useState<LinkFilter>('all');
   const [results, setResults] = React.useState<Record<string, LinkResult>>({});
   const [checking, setChecking] = React.useState(false);
   const [total, setTotal] = React.useState(0);
 
-  // Reset when the page changes.
-  React.useEffect(() => {
-    setResults({});
-    setChecking(false);
-    setTotal(0);
-    setFilter('all');
-  }, [report.collectedAt]);
-
   // Receive streamed results from the background worker.
-  React.useEffect(() => {
-    const off = onLinkEvents(tabId, (ev) => {
-      if (ev.kind === 'result') setResults((r) => ({ ...r, [ev.result.url]: ev.result }));
-      else setChecking(false);
-    });
-    return off;
-  }, [tabId]);
+  React.useEffect(
+    () =>
+      onLinkEvents(tabId, (ev) => {
+        if (ev.kind === 'result') setResults((r) => ({ ...r, [ev.result.url]: ev.result }));
+        else setChecking(false);
+      }),
+    [tabId],
+  );
 
-  if (!links.total) return <Empty>No links on this page.</Empty>;
-
-  const done = Object.keys(results).length;
-  const broken = Object.values(results).filter((r) => r.state === 'broken').length;
-  const ok = Object.values(results).filter((r) => r.state === 'ok' || r.state === 'redirect').length;
-  const unknown = Object.values(results).filter((r) => r.state === 'unknown').length;
+  const all = Object.values(results);
+  const done = all.length;
+  const state = (s: ProbeState) => all.filter((r) => r.state === s).length;
 
   const start = async () => {
     setResults({});
@@ -191,181 +207,408 @@ export function LinksPanel({ report, tabId }: { report: PageReport; tabId: numbe
     setTotal(await startLinkCheck(tabId, urls));
   };
 
-  const shown = links.all.filter((l) => {
-    if (filter === 'internal') return l.isInternal;
-    if (filter === 'external') return !l.isInternal;
-    if (filter === 'nofollow') return l.isNofollow;
-    if (filter === 'broken') return results[l.href]?.state === 'broken';
-    return true;
-  });
-
-  const filters: [string, string][] = [
-    ['all', `All ${links.total}`],
-    ['internal', `Internal ${links.internal}`],
-    ['external', `External ${links.external}`],
-    ['nofollow', `Nofollow ${links.nofollow}`],
+  const tests: Record<LinkFilter, (l: LinkInfo) => boolean> = {
+    all: () => true,
+    broken: (l) => results[l.href]?.state === 'broken',
+    redirect: (l) => results[l.href]?.state === 'redirect',
+    internal: (l) => l.isInternal,
+    external: (l) => !l.isInternal,
+    nofollow: (l) => l.isNofollow,
+  };
+  const shown = links.all.filter(tests[filter]);
+  const options: [LinkFilter, string, number][] = [
+    ['all', 'All', links.total],
+    ...(done
+      ? ([
+          ['broken', 'Broken', links.all.filter(tests.broken).length],
+          ['redirect', 'Redirected', links.all.filter(tests.redirect).length],
+        ] as [LinkFilter, string, number][])
+      : []),
+    ['internal', 'Internal', links.internal],
+    ['external', 'External', links.external],
+    ['nofollow', 'Nofollow', links.nofollow],
   ];
-  if (done > 0) filters.push(['broken', `Broken ${broken}`]);
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-2">
-        <Stat label="Total" value={links.total} />
-        <Stat label="Internal" value={links.internal} />
-        <Stat label="External" value={links.external} />
-        <Stat label="Nofollow" value={links.nofollow} />
-      </div>
-
+    <div className="space-y-2">
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={start}
           disabled={checking}
           className={cn(
-            'rounded-md bg-ink px-2.5 py-1.5 text-[12px] font-semibold text-on-ink hover:bg-[var(--brand-ink-pressed)] disabled:opacity-60',
+            'tnum shrink-0 rounded-md bg-ink px-2.5 py-1.5 text-[12px] font-semibold text-on-ink hover:bg-ink-pressed disabled:opacity-60',
             focusRing,
           )}
         >
-          {checking ? `Checking ${done}/${total}…` : done > 0 ? 'Re-check links' : `Check ${links.total} links`}
+          {checking ? `Checking ${done}/${total || '…'}` : done ? 'Re-check links' : 'Check for broken links'}
         </button>
         {done > 0 && !checking && (
-          <span className="tnum text-[11.5px] text-muted">
-            <span className="text-error">{broken} broken</span> · {ok} ok{unknown ? ` · ${unknown} unknown` : ''}
+          <span className="tnum text-[11.5px] leading-snug text-muted">
+            {done} checked, <span className={cn(state('broken') > 0 && 'font-medium text-error')}>{state('broken')} broken</span>,{' '}
+            {state('redirect')} redirected
+            {state('unknown') > 0 && `, ${state('unknown')} unclear`}
           </span>
         )}
       </div>
-
-      <FilterRow options={filters} value={filter} onChange={(v) => setFilter(v as LinkFilter)} />
-
-      <ul className="space-y-1">
-        {shown.slice(0, 500).map((l, i) => (
-          <LinkRow key={i} link={l} result={results[l.href]} />
-        ))}
-      </ul>
-      {shown.length > 500 && (
-        <div className="text-center text-[11px] text-muted">Showing first 500 of {shown.length}.</div>
+      <Filters options={options} value={filter} onChange={setFilter} />
+      {shown.length > 0 && (
+        <MoreList
+          key={filter}
+          items={shown}
+          first={20}
+          render={(l, i) => <LinkRow key={i} link={l} page={report.finalUrl} result={results[l.href]} />}
+        />
       )}
     </div>
   );
 }
 
-function LinkRow({ link, result }: { link: LinkInfo; result?: LinkResult }) {
+function LinkRow({ link, page, result }: { link: LinkInfo; page: string; result?: LinkResult }) {
+  const rel = [link.isNofollow && 'nofollow', link.isSponsored && 'sponsored', link.isUgc && 'ugc'].filter(Boolean).join(', ');
   return (
-    <li className="flex items-center gap-2 rounded-lg border border-hairline bg-card px-2 py-1.5">
-      <Badge tone={link.isInternal ? 'accent' : 'neutral'}>{link.isInternal ? 'int' : 'ext'}</Badge>
+    <div className="flex items-center gap-2 px-2.5 py-2">
+      {result && <Pill tone={PROBE[result.state]}>{result.status ?? '—'}</Pill>}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12px] text-fg">
-          {link.text || <span className="text-warning">(no anchor text)</span>}
+        <div className="truncate text-[12.5px] font-medium text-fg">
+          {link.text || <span className="text-warning">No link text</span>}
         </div>
-        <div className="truncate font-mono text-[10.5px] text-muted">{link.href}</div>
+        <a
+          href={/^https?:/i.test(link.href) ? link.href : undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={link.href}
+          className={cn('block truncate rounded text-[11px] text-muted hover:underline', focusRing)}
+        >
+          {link.isInternal ? pathOf(link.href, page) : link.href}
+        </a>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {result && <ProbeBadge state={result.state} status={result.status} />}
-        {link.isNofollow && <Badge tone="warning">nofollow</Badge>}
-        {link.isSponsored && <Badge tone="neutral">sponsored</Badge>}
-        {link.isUgc && <Badge tone="neutral">ugc</Badge>}
-        {link.target === '_blank' && !/noopener/i.test(link.rel || '') && <Badge tone="error">_blank</Badge>}
-      </div>
-      <LocateButton selector={link.selector} />
-    </li>
-  );
-}
-
-// ------------------------------------------------------------------ Social ---
-export function SocialPanel({ report }: { report: PageReport }) {
-  const og = report.social.openGraph;
-  const tw = report.social.twitter;
-  const ogKeys = Object.keys(og);
-  const twKeys = Object.keys(tw);
-  if (!ogKeys.length && !twKeys.length) return <Empty>No Open Graph or Twitter Card tags.</Empty>;
-
-  return (
-    <div className="space-y-4">
-      {og['og:image'] && (
-        <div className="overflow-hidden rounded-lg border border-hairline bg-card">
-          <img src={og['og:image']} alt="Open Graph preview" className="h-36 w-full bg-hairline-soft object-cover" />
-          <div className="space-y-0.5 p-2.5">
-            <div className="text-[10px] uppercase tracking-wide text-muted">{hostOf(report.finalUrl)}</div>
-            <div className="truncate text-[13px] font-medium text-fg">{og['og:title'] || report.meta.title}</div>
-            <div className="line-clamp-2 text-[11px] text-body">{og['og:description'] || report.meta.description}</div>
-          </div>
-        </div>
+      {rel && (
+        <Say tone="warn" className="shrink-0">
+          {rel}
+        </Say>
       )}
-      {ogKeys.length > 0 && <KeyValues title="Open Graph" data={og} />}
-      {twKeys.length > 0 && <KeyValues title="Twitter" data={tw} />}
+      <LocateButton selector={link.selector} />
     </div>
   );
 }
 
-// ------------------------------------------------------------------ Schema ---
-export function SchemaPanel({ report }: { report: PageReport }) {
-  if (!report.schema.length) return <Empty>No JSON-LD structured data found.</Empty>;
+// ── Schema ──────────────────────────────────────────────────────────────────
+export function SchemaSection({ report, ...s }: Props) {
+  const { schema } = report;
+  const views = React.useMemo(() => schema.filter((x) => x.valid).flatMap((x) => schemaViews(x.raw)), [schema]);
+  const invalid = schema.filter((x) => !x.valid);
+  if (!schema.length) return <Section id="schema" label="Schema" value={<Muted>No JSON-LD</Muted>} {...s} />;
   return (
-    <div className="space-y-2">
-      {report.schema.map((item, i) => (
-        <details key={i} className="rounded-lg border border-hairline bg-card">
-          <summary className="flex cursor-pointer items-center gap-2 px-2.5 py-2">
-            <Badge tone={item.valid ? 'accent' : 'error'}>{item.valid ? 'JSON-LD' : 'Invalid'}</Badge>
-            <span className="text-[12.5px] font-medium text-fg">{item.type}</span>
-          </summary>
-          <pre className="max-h-64 overflow-auto border-t border-hairline p-2 font-mono text-[10.5px] leading-relaxed text-body">
-            {item.valid ? JSON.stringify(item.raw, null, 2) : String(item.raw)}
-          </pre>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ shared ---
-function KeyValues({ title, data }: { title: string; data: Record<string, string> }) {
-  return (
-    <section>
-      <SectionTitle>{title}</SectionTitle>
-      <div className="divide-y divide-hairline rounded-lg border border-hairline bg-card">
-        {Object.entries(data).map(([k, v]) => (
-          <div key={k} className="flex gap-2 px-2.5 py-1.5">
-            <span className="w-32 shrink-0 truncate font-mono text-[11px] text-muted">{k}</span>
-            <span className="min-w-0 flex-1 break-words text-[11.5px] text-body">{v}</span>
-          </div>
+    <Section
+      id="schema"
+      label="Schema"
+      value={
+        <span className="truncate">
+          {invalid.length > 0 && <Say tone="bad">{invalid.length} invalid{views.length ? ', ' : ''}</Say>}
+          <Say tone="none">{[...new Set(views.map((v) => v.type))].join(', ')}</Say>
+        </span>
+      }
+      {...s}
+    >
+      <div className="space-y-2">
+        {invalid.map((x, i) => (
+          <InvalidSchema key={`bad-${i}`} item={x} />
+        ))}
+        {views.map((v, i) => (
+          <SchemaCard key={i} view={v} />
         ))}
       </div>
-    </section>
+    </Section>
   );
 }
 
-function FilterRow({
+const SCHEMA_ROWS = 12;
+
+function SchemaCard({ view }: { view: SchemaView }) {
+  const [json, setJson] = React.useState(false);
+  const [all, setAll] = React.useState(false);
+  const rows = all || view.rows.length <= SCHEMA_ROWS + 2 ? view.rows : view.rows.slice(0, SCHEMA_ROWS);
+  const text = React.useMemo(() => JSON.stringify(view.raw, null, 2), [view.raw]);
+  return (
+    <div className="rounded-lg border border-hairline bg-card px-3 py-2">
+      <div className="flex items-center gap-1.5">
+        <span className="min-w-0 truncate text-[12.5px] font-semibold text-fg">{view.type}</span>
+        <Say tone="good" className="shrink-0">
+          Valid JSON
+        </Say>
+        <span className="flex-1" />
+        <TextButton onClick={() => setJson(!json)} className="shrink-0 text-[11.5px]">
+          {json ? 'Hide JSON' : 'View JSON'}
+        </TextButton>
+        {json && <CopyButton value={text} title="Copy JSON" />}
+      </div>
+      {json ? (
+        <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-canvas p-2 font-mono text-[10.5px] leading-relaxed text-body">{text}</pre>
+      ) : view.trail ? (
+        <div className="mt-1 text-[12px] leading-snug text-fg">
+          {view.trail.map((t, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <span className="text-muted-soft"> › </span>}
+              {t}
+            </React.Fragment>
+          ))}
+        </div>
+      ) : (
+        <dl className="mt-1">
+          {rows.map((r) => (
+            <Prop key={r.key} k={r.key} v={r.value} />
+          ))}
+          {rows.length < view.rows.length && (
+            <TextButton onClick={() => setAll(true)} className="mt-1 text-[11.5px]">
+              Show {view.rows.length - rows.length} more
+            </TextButton>
+          )}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function InvalidSchema({ item }: { item: SchemaItem }) {
+  return (
+    <div className="rounded-lg border border-hairline bg-card px-3 py-2">
+      <Say tone="bad">Invalid JSON, so Google ignores it</Say>
+      {item.error && <p className="mt-0.5 break-words text-[12px] leading-snug text-body">{item.error}</p>}
+      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-canvas p-2 font-mono text-[10.5px] leading-relaxed text-body">
+        {String(item.raw)}
+      </pre>
+    </div>
+  );
+}
+
+function Prop({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex gap-2 py-[3px] text-[12px] leading-snug">
+      <dt className="w-[108px] shrink-0 break-words text-muted">{k}</dt>
+      <dd title={v} className="line-clamp-4 min-w-0 flex-1 break-words text-fg">
+        {v}
+      </dd>
+    </div>
+  );
+}
+
+// ── Social ──────────────────────────────────────────────────────────────────
+export function SocialSection({ report, ...s }: Props) {
+  const { openGraph: og, twitter: tw } = report.social;
+  const kinds = [Object.keys(og).length && 'Open Graph', Object.keys(tw).length && 'Twitter'].filter(Boolean);
+  if (!kinds.length) return <Section id="social" label="Social" value={<Muted>No tags</Muted>} {...s} />;
+  const image = absolute(og['og:image'] || tw['twitter:image'], report.finalUrl);
+  return (
+    <Section
+      id="social"
+      label="Social"
+      value={
+        <>
+          <Say tone="none" className="truncate">
+            {kinds.join(', ')}
+          </Say>
+          {image ? (
+            <Thumb key={image} src={image} className="h-[22px] w-10 shrink-0" />
+          ) : (
+            <Say tone="warn" className="shrink-0">
+              no image
+            </Say>
+          )}
+        </>
+      }
+      {...s}
+    >
+      <div className="space-y-2">
+        <div className="overflow-hidden rounded-lg border border-hairline bg-card">
+          {image && <Thumb key={image} src={image} className="aspect-[1.91] w-full rounded-none" />}
+          <div className="px-3 py-2">
+            <div className="text-[11px] text-muted">{hostOf(report.finalUrl)}</div>
+            <div className="break-words text-[13px] font-semibold text-fg">
+              {og['og:title'] || tw['twitter:title'] || report.meta.title}
+            </div>
+            <div className="mt-0.5 line-clamp-3 text-[12px] leading-snug text-body">
+              {og['og:description'] || tw['twitter:description'] || report.meta.description}
+            </div>
+          </div>
+        </div>
+        <dl className={cn(listClass, 'px-3 py-1')}>
+          {Object.entries({ ...og, ...tw }).map(([k, v]) => (
+            <Prop key={k} k={k} v={v || 'Empty'} />
+          ))}
+        </dl>
+      </div>
+    </Section>
+  );
+}
+
+// ── Languages ───────────────────────────────────────────────────────────────
+export function LanguagesSection({ report, ...s }: Props) {
+  const { hreflang, lang } = report.meta;
+  if (!hreflang.length) {
+    return <Section id="languages" label="Languages" value={<Muted>{lang ? `${lang}, no hreflang` : 'No hreflang'}</Muted>} {...s} />;
+  }
+  const here = (href: string) => compareUrls(report.http.finalUrl, href) === 'same';
+  const self = hreflang.some((h) => here(h.href));
+  return (
+    <Section
+      id="languages"
+      label="Languages"
+      value={
+        <span className="truncate">
+          <Say tone="none">{hreflang.map((h) => h.lang).join(', ')}</Say>
+          {!self && <Say tone="warn">, not this page</Say>}
+        </span>
+      }
+      {...s}
+    >
+      <div className="space-y-2">
+        {!self && (
+          <p className="px-1 text-[12px] leading-snug text-warning">
+            None of these points to this page. Google expects each version to list itself.
+          </p>
+        )}
+        <MoreList
+          items={hreflang}
+          first={12}
+          render={(h, i) => (
+            <div key={i} className="flex min-h-9 items-center gap-2 px-2.5 text-[12px]">
+              <span className="min-w-7 shrink-0 font-semibold text-fg">{h.lang}</span>
+              <span title={h.href} className="min-w-0 flex-1 truncate text-body">
+                {pathOf(h.href, report.http.finalUrl)}
+              </span>
+              {here(h.href) && <span className="shrink-0 text-[11.5px] text-muted">This page</span>}
+              <CopyButton value={h.href} title="Copy URL" />
+            </div>
+          )}
+        />
+        {lang && <p className="px-1 text-[12px] text-muted">The page itself says its language is {lang}.</p>}
+      </div>
+    </Section>
+  );
+}
+
+// ── With JavaScript ─────────────────────────────────────────────────────────
+export function JavaScriptSection({ audit, loading, ...s }: OpenState & { audit: AuditResult | null; loading: boolean }) {
+  const label = 'With JavaScript';
+  if (!audit?.source.ok) {
+    return <Section id="javascript" label={label} value={<Muted>{loading ? 'Comparing…' : 'Couldn’t read the source HTML'}</Muted>} {...s} />;
+  }
+  const sum = summarizeDiff(audit.diffs);
+  return (
+    <Section
+      id="javascript"
+      label={label}
+      value={sum.matters ? <Say tone="warn">{sum.text}</Say> : <Muted>{sum.text}</Muted>}
+      {...s}
+    >
+      <div className={listClass}>
+        <div className={cn(DIFF_GRID, 'py-1.5 text-[11px] text-muted')}>
+          <span />
+          <span>Source HTML</span>
+          <span>On the page</span>
+        </div>
+        {audit.diffs.map((d) => (
+          <DiffLine key={d.field} row={d} />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+const DIFF_GRID = 'grid grid-cols-[84px_1fr_1fr] gap-2 px-2.5';
+
+function DiffLine({ row }: { row: DiffRow }) {
+  if (row.status === 'same') {
+    return (
+      <div className="flex min-h-8 items-center gap-2 px-2.5 text-[12px]">
+        <span className="w-[84px] shrink-0 text-muted">{row.field}</span>
+        <span title={row.source} className={cn('min-w-0 flex-1 truncate', row.source === '—' ? 'text-muted' : 'text-fg')}>
+          {row.source === '—' ? 'Not set' : row.source}
+        </span>
+        <span className="shrink-0 text-muted">Same</span>
+      </div>
+    );
+  }
+  const cell = (v: string, strong: boolean) =>
+    v === '—' ? (
+      <Say tone="warn">Missing</Say>
+    ) : (
+      <span className="group/cell flex min-w-0 items-start gap-0.5">
+        <span className={cn('min-w-0 break-words text-fg', strong && 'font-medium')}>{v}</span>
+        {!/^\d+$/.test(v) && (
+          <span className="-my-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/cell:opacity-100">
+            <CopyButton value={v} />
+          </span>
+        )}
+      </span>
+    );
+  return (
+    <div className={cn(DIFF_GRID, 'min-h-8 items-start py-1.5 text-[12px] leading-snug')}>
+      <span className="text-muted">{row.field}</span>
+      {cell(row.source, false)}
+      {cell(row.rendered, true)}
+    </div>
+  );
+}
+
+// ── shared ──────────────────────────────────────────────────────────────────
+function Filters<T extends string>({
   options,
   value,
   onChange,
 }: {
-  options: [string, string][];
-  value: string;
-  onChange: (v: string) => void;
+  options: [T, string, number][];
+  value: T;
+  onChange: (v: T) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-1">
-      {options.map(([val, label]) => (
-        <button
-          key={val}
-          type="button"
-          onClick={() => onChange(val)}
-          className={cn(
-            'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-            focusRing,
-            value === val ? 'bg-ink text-on-ink' : 'bg-hover text-body hover:text-fg',
-          )}
-        >
-          {label}
-        </button>
-      ))}
+      {options
+        // An empty filter is only noise, unless it is the one in use.
+        .filter(([id, , n]) => n > 0 || id === value || id === 'broken')
+        .map(([id, label, n]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={value === id}
+            onClick={() => onChange(id)}
+            className={cn(
+              'tnum rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-100',
+              focusRing,
+              value === id ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-card text-body hover:bg-hover',
+            )}
+          >
+            {label} {num(n)}
+          </button>
+        ))}
     </div>
   );
 }
 
 function kb(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+function fileName(src: string): string {
+  if (!src) return 'No address';
+  if (src.startsWith('data:')) return 'Inline image';
+  try {
+    const u = new URL(src);
+    return decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? u.host);
+  } catch {
+    return src;
+  }
+}
+
+function absolute(src: string | undefined, base: string): string | null {
+  try {
+    return src ? new URL(src, base).href : null;
+  } catch {
+    return null;
+  }
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname;

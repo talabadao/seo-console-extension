@@ -1,4 +1,4 @@
-import type { RobotsCheck, RobotsGroup, RobotsParsed } from './types';
+import type { BotAccess, RobotsCheck, RobotsGroup, RobotsParsed, RobotsRule } from './types';
 
 /** Parse a robots.txt document into groups + sitemap URLs. */
 export function parseRobots(text: string): RobotsParsed {
@@ -7,7 +7,7 @@ export function parseRobots(text: string): RobotsParsed {
   let current: RobotsGroup | null = null;
   let lastWasAgent = false;
 
-  for (const rawLine of text.split(/\r?\n/)) {
+  for (const [i, rawLine] of text.split(/\r?\n/).entries()) {
     const line = rawLine.split('#')[0]!.trim();
     if (!line) continue;
     const idx = line.indexOf(':');
@@ -27,7 +27,7 @@ export function parseRobots(text: string): RobotsParsed {
         current = { agents: ['*'], rules: [] };
         groups.push(current);
       }
-      current.rules.push({ allow: field === 'allow', path: value });
+      current.rules.push({ allow: field === 'allow', path: value, line: i + 1 });
       lastWasAgent = false;
     } else if (field === 'sitemap') {
       if (value) sitemaps.push(value);
@@ -39,20 +39,22 @@ export function parseRobots(text: string): RobotsParsed {
   return { groups, sitemaps };
 }
 
-/** Pick the group that applies to a user-agent (exact token, else "*"). */
-function pickGroup(parsed: RobotsParsed, ua: string): { group: RobotsGroup | null; name: string | null } {
+/** The product name in a user-agent line: "Googlebot/2.1" → "googlebot". */
+const token = (agent: string) => agent.match(/^[a-z_-]+/)?.[0] ?? '';
+
+/** The rules for a user-agent: its most specific group (repeated groups add up), else "*". */
+function pickGroup(parsed: RobotsParsed, ua: string): { rules: RobotsRule[]; name: string | null } {
   const lower = ua.toLowerCase();
-  let star: RobotsGroup | null = null;
-  let exact: RobotsGroup | null = null;
+  let best = '';
   for (const g of parsed.groups) {
     for (const a of g.agents) {
-      if (a === '*') star = star ?? g;
-      else if (lower.includes(a)) exact = exact ?? g;
+      const t = token(a);
+      if (t.length > best.length && lower.startsWith(t)) best = t;
     }
   }
-  if (exact) return { group: exact, name: ua };
-  if (star) return { group: star, name: '*' };
-  return { group: null, name: null };
+  const has = (g: RobotsGroup) => (best ? g.agents.some((a) => token(a) === best) : g.agents.includes('*'));
+  const groups = parsed.groups.filter(has);
+  return { rules: groups.flatMap((g) => g.rules), name: groups.length ? best || '*' : null };
 }
 
 /** Translate a robots path pattern (* and $) into an anchored regex. */
@@ -71,24 +73,24 @@ function toRegExp(pattern: string): RegExp {
  * wins (longest pattern); Allow beats Disallow on a tie.
  */
 export function evaluateRobots(parsed: RobotsParsed, pathWithQuery: string, ua = 'googlebot'): RobotsCheck {
-  const { group, name } = pickGroup(parsed, ua);
+  const { rules, name } = pickGroup(parsed, ua);
   const base: RobotsCheck = {
     found: true,
     status: null,
     allowed: true,
     matchedRule: null,
+    matchedLine: null,
     appliedGroup: name,
     sitemaps: parsed.sitemaps,
   };
-  if (!group || group.rules.length === 0) return base;
 
-  let best: { allow: boolean; len: number; path: string } | null = null;
-  for (const rule of group.rules) {
+  let best: { allow: boolean; len: number; path: string; line: number } | null = null;
+  for (const rule of rules) {
     if (rule.path === '') continue; // empty Disallow = allow all; empty Allow = no-op
     if (!toRegExp(rule.path).test(pathWithQuery)) continue;
     const len = rule.path.length;
     if (!best || len > best.len || (len === best.len && rule.allow && !best.allow)) {
-      best = { allow: rule.allow, len, path: rule.path };
+      best = { allow: rule.allow, len, path: rule.path, line: rule.line };
     }
   }
   if (!best) return base;
@@ -96,5 +98,25 @@ export function evaluateRobots(parsed: RobotsParsed, pathWithQuery: string, ua =
     ...base,
     allowed: best.allow,
     matchedRule: `${best.allow ? 'Allow' : 'Disallow'}: ${best.path}`,
+    matchedLine: best.line,
   };
+}
+
+/** Search engines first, then the AI crawlers sites most often block. */
+const BOTS = [
+  'Googlebot',
+  'Googlebot-Image',
+  'Bingbot',
+  'Google-Extended',
+  'GPTBot',
+  'OAI-SearchBot',
+  'ClaudeBot',
+  'PerplexityBot',
+];
+
+export function botAccess(parsed: RobotsParsed, pathWithQuery: string): BotAccess[] {
+  return BOTS.map((name) => {
+    const { allowed, matchedRule } = evaluateRobots(parsed, pathWithQuery, name);
+    return { name, allowed, rule: matchedRule };
+  });
 }

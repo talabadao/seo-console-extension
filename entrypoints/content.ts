@@ -4,6 +4,7 @@ import { collectPage } from '@/lib/collectors';
 import { collectGtags } from '@/lib/collectors/gtags';
 import { askRuntime } from '@/lib/gtags/runtime';
 import { collectSourceFromHtml } from '@/lib/collectors/source';
+import { readSerp } from '@/lib/collectors/serp';
 import { createVitalsCollector } from '@/lib/collectors/vitals';
 import { highlight, clearHighlight } from '@/lib/collectors/highlight';
 import { setOutlineHeadings, setOutlineLinks } from '@/lib/collectors/outline';
@@ -42,6 +43,9 @@ export default defineContentScript({
           case MSG.COLLECT_SOURCE:
             collectSource().then(sendResponse);
             return true; // async
+          case MSG.READ_SERP:
+            sendResponse(readSerp(document, location));
+            return false;
           case MSG.FETCH_ROBOTS:
             fetchRobots().then(sendResponse);
             return true; // async

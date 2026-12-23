@@ -1,14 +1,14 @@
 import { MSG } from '@/lib/messaging';
-import type { CheckLinksAck, FetchRobotsResponse, ProbeUrlsResponse, RedirectHop } from '@/lib/messaging';
+import type { CheckIndexResponse, CheckLinksAck, FetchRobotsResponse, RedirectHop } from '@/lib/messaging';
+import type { IndexState } from '@/lib/indexcheck';
 import { buildReport } from '@/lib/report';
 import type { DomCollection, HttpRecord, PageReport } from '@/lib/types';
-import { parseRobots, evaluateRobots } from '@/lib/audit/robots';
+import { botAccess, evaluateRobots, parseRobots } from '@/lib/audit/robots';
 import { diffRenderedVsSource } from '@/lib/audit/diff';
-import { computeIndexability } from '@/lib/audit/indexability';
 import { parseContainer, tagFromValue } from '@/lib/gtags/container';
 import { tagKey } from '@/lib/gtags/detect';
 import type { ContainerResult, GoogleTag, PageTags } from '@/lib/gtags/types';
-import type { AuditResult, LinkResult, RobotsCheck, SitemapInfo, SourceSnapshot } from '@/lib/audit/types';
+import type { AuditResult, LinkResult, SourceSnapshot } from '@/lib/audit/types';
 
 export interface AnalyzeResult {
   report: PageReport | null;
@@ -50,24 +50,22 @@ export async function analyzeActiveTab(): Promise<AnalyzeResult> {
     http = null;
   }
 
-  const report = buildReport(dom, http);
+  return { report: buildReport(dom, http), tab, error: null };
+}
 
-  // If a redirect happened but the live chain wasn't captured (fast/cached
-  // redirect slipped past the MV3 worker), re-trace from the original URL so
-  // we show the real codes (e.g. 301 → 200) instead of just the final 200.
-  if (report.http.traceStart) {
-    const hops = await traceRedirect(report.http.traceStart);
-    if (hops.length >= 2) {
-      const last = hops[hops.length - 1]!;
-      report.http.redirects = hops.slice(0, -1).map((h) => ({ url: h.url, status: h.status, location: h.location }));
-      report.http.finalUrl = last.url;
-      report.http.redirectCount = report.http.redirects.length;
-      report.finalUrl = last.url;
-      report.http.traceStart = null;
-    }
-  }
-
-  return { report, tab, error: null };
+/**
+ * If a redirect happened but the live chain wasn't captured (a fast or cached one
+ * can slip past the worker), ask for the original URL again to get the real codes,
+ * e.g. 301 → 200 instead of just the final 200. Runs after the report is on screen.
+ */
+export async function withRedirects(report: PageReport): Promise<PageReport> {
+  if (!report.http.traceStart) return report;
+  const hops = await traceRedirect(report.http.traceStart);
+  const http = { ...report.http, traceStart: null };
+  if (hops.length < 2) return { ...report, http };
+  http.redirects = hops.slice(0, -1).map((h) => ({ url: h.url, status: h.status, location: h.location }));
+  http.redirectCount = http.redirects.length;
+  return { ...report, http };
 }
 
 async function traceRedirect(url: string): Promise<RedirectHop[]> {
@@ -94,50 +92,41 @@ export async function clearHighlightInTab(tabId: number): Promise<void> {
   }
 }
 
-// ── Phase 2: audit (source diff, robots, indexability, sitemaps) ────────────
+// ── Audit (source diff, robots.txt). Sitemaps are read separately, see sitemaps.ts ──
 export async function runAudit(tabId: number, report: PageReport): Promise<AuditResult> {
-  const [source, robotsRaw] = await Promise.all([
+  const [source, file] = await Promise.all([
     sendToTab<SourceSnapshot>(tabId, { type: MSG.COLLECT_SOURCE }),
     sendToTab<FetchRobotsResponse>(tabId, { type: MSG.FETCH_ROBOTS }),
   ]);
 
   const src = source ?? emptySource();
   const urlObj = safeUrl(report.finalUrl || report.url);
-  const pathWithQuery = urlObj ? urlObj.pathname + urlObj.search : '/';
-  const origin = urlObj ? urlObj.origin : '';
-
-  let robots: RobotsCheck;
-  let candidates: string[];
-  if (robotsRaw?.found && robotsRaw.text) {
-    const parsed = parseRobots(robotsRaw.text);
-    robots = { ...evaluateRobots(parsed, pathWithQuery), status: robotsRaw.status };
-    candidates = unique([...parsed.sitemaps, `${origin}/sitemap.xml`]);
-  } else {
-    robots = {
-      found: false,
-      status: robotsRaw?.status ?? null,
-      allowed: true,
-      matchedRule: null,
-      appliedGroup: null,
-      sitemaps: [],
-    };
-    candidates = origin ? [`${origin}/sitemap.xml`] : [];
-  }
-
-  const probed = candidates.length ? await probeUrls(candidates) : {};
-  const sitemaps: SitemapInfo[] = candidates.map((u) => ({
-    url: u,
-    state: probed[u]?.state ?? 'unknown',
-    status: probed[u]?.status ?? null,
-  }));
+  const path = urlObj ? urlObj.pathname + urlObj.search : '/';
+  const text = file?.found ? file.text : '';
+  const parsed = parseRobots(text);
 
   return {
     source: src,
     diffs: diffRenderedVsSource(report, src),
-    robots,
-    indexability: computeIndexability(report, robots),
-    sitemaps,
+    robots: {
+      ...evaluateRobots(parsed, path),
+      found: !!file?.found,
+      status: file?.status ?? null,
+      url: `${urlObj?.origin ?? ''}/robots.txt`,
+      text,
+      bots: botAccess(parsed, path),
+    },
   };
+}
+
+/** Search Google for the page with site: (opens a background tab, one search per call). */
+export async function checkIndex(tabId: number, url: string): Promise<IndexState> {
+  try {
+    const res = (await chrome.runtime.sendMessage({ type: MSG.CHECK_INDEX, tabId, url })) as CheckIndexResponse | undefined;
+    return res?.state ?? 'error';
+  } catch {
+    return 'error';
+  }
 }
 
 // ── Google tags: page evidence + published container contents ───────────────
@@ -285,24 +274,12 @@ async function sendToTab<T>(tabId: number, msg: unknown): Promise<T | null> {
   }
 }
 
-async function probeUrls(urls: string[]): Promise<ProbeUrlsResponse> {
-  try {
-    return ((await chrome.runtime.sendMessage({ type: MSG.PROBE_URLS, urls })) as ProbeUrlsResponse) ?? {};
-  } catch {
-    return {};
-  }
-}
-
 function safeUrl(u: string): URL | null {
   try {
     return new URL(u);
   } catch {
     return null;
   }
-}
-
-function unique(arr: string[]): string[] {
-  return [...new Set(arr)];
 }
 
 function emptySource(): SourceSnapshot {

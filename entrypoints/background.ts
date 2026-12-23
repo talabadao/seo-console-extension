@@ -2,6 +2,7 @@ import { defineBackground } from '#imports';
 import { MSG } from '@/lib/messaging';
 import type { RedirectHop } from '@/lib/messaging';
 import { classify } from '@/lib/audit/probe';
+import { judgeSerp, siteSearchUrl, type IndexState, type SerpReading } from '@/lib/indexcheck';
 import type { HttpRecord } from '@/lib/types';
 import type { ProbeState } from '@/lib/audit/types';
 
@@ -80,6 +81,15 @@ export default defineBackground(() => {
     }
   }, filter);
 
+  // fetch() only tells the final status; this remembers the redirect's own code
+  // (301, 302…) for the links we check. Registered up front so it is always on.
+  chrome.webRequest.onBeforeRedirect.addListener(
+    (d) => {
+      if (d.tabId < 0 && !redirectCodes.has(d.url)) redirectCodes.set(d.url, d.statusCode);
+    },
+    { urls: ['<all_urls>'], types: ['xmlhttprequest'] },
+  );
+
   // webNavigation reliably captures the ORIGINAL (pre-redirect) URL even when a
   // fast/cached redirect slips past the webRequest listeners.
   chrome.webNavigation.onBeforeNavigate.addListener((d) => {
@@ -145,12 +155,10 @@ export default defineBackground(() => {
       return true;
     }
 
-    if (msg?.type === MSG.PROBE_URLS && Array.isArray(msg.urls)) {
-      const urls = dedupe(msg.urls).slice(0, 12);
-      const out: Record<string, { state: ProbeState; status: number | null }> = {};
-      void runPool(urls, CONCURRENCY, async (url) => {
-        out[url] = await probe(url);
-      }).then(() => sendResponse(out));
+    if (msg?.type === MSG.CHECK_INDEX && typeof msg.url === 'string') {
+      checkIndex(msg.url, msg.tabId)
+        .then((state) => sendResponse({ state }))
+        .catch(() => sendResponse({ state: 'error' }));
       return true;
     }
 
@@ -224,6 +232,13 @@ function pick(headers: chrome.webRequest.HttpHeader[] | undefined, name: string)
 // while this runs, so the events fire reliably). GET + redirect:'follow';
 // onResponseStarted gives the final status, then we abort to skip the body.
 async function traceRedirects(startUrl: string): Promise<RedirectHop[]> {
+  // Chrome switches new listeners on asynchronously, so in a freshly started worker
+  // the first request can slip past them. By the second they are on.
+  const hops = await traceOnce(startUrl);
+  return hops.length ? hops : traceOnce(startUrl);
+}
+
+async function traceOnce(startUrl: string): Promise<RedirectHop[]> {
   const hops: RedirectHop[] = [];
   let reqId: string | null = null;
   const ctrl = new AbortController();
@@ -272,10 +287,47 @@ async function traceRedirects(startUrl: string): Promise<RedirectHop[]> {
     chrome.webRequest.onResponseStarted.addListener(onResp, filter);
     chrome.webRequest.onErrorOccurred.addListener(onError, filter);
 
-    fetch(startUrl, { method: 'GET', redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: ctrl.signal }).catch(
+    fetch(startUrl, { method: 'GET', redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: ctrl.signal }).then(
+      // Answered without the listeners seeing it: give late events a moment, then stop waiting.
+      () => setTimeout(() => (ctrl.abort(), finish()), 150),
       () => finish(),
     );
   });
+}
+
+// ── site: check ─────────────────────────────────────────────────────────────
+// Google's results need a real browser tab (a plain fetch gets a JavaScript
+// challenge), so this opens one in the background, reads it and closes it again.
+// Only ever runs when the person asks: one search per click.
+const SERP_TIMEOUT_MS = 20000;
+const SERP_SETTLE_MS = 5000;
+
+async function checkIndex(url: string, besideTabId?: number): Promise<IndexState> {
+  const beside = besideTabId == null ? null : await chrome.tabs.get(besideTabId).catch(() => null);
+  const tab = await chrome.tabs.create({
+    url: siteSearchUrl(url),
+    active: false,
+    ...(beside && { windowId: beside.windowId, index: beside.index + 1 }),
+  });
+  const id = tab.id!;
+  const start = Date.now();
+  let answeredAt = 0;
+  try {
+    while (Date.now() - start < SERP_TIMEOUT_MS) {
+      await new Promise((r) => setTimeout(r, 300));
+      // Rejects until the page has loaded far enough for our content script.
+      const reading = (await chrome.tabs.sendMessage(id, { type: MSG.READ_SERP }).catch(() => null)) as SerpReading | null;
+      if (reading && reading.kind !== 'unreadable') return judgeSerp(reading, url);
+      if (reading) {
+        answeredAt ||= Date.now();
+        if (Date.now() - answeredAt > SERP_SETTLE_MS) break;
+      }
+      if (!(await chrome.tabs.get(id).catch(() => null))) break; // closed by the person
+    }
+    return 'error';
+  } finally {
+    chrome.tabs.remove(id).catch(() => {});
+  }
 }
 
 // ── Link / URL checking ────────────────────────────────────────────────────
@@ -283,11 +335,14 @@ const MAX_LINKS = 300;
 const CONCURRENCY = 5;
 const TIMEOUT_MS = 8000;
 const probeCache = new Map<string, { state: ProbeState; status: number | null }>();
+const redirectCodes = new Map<string, number>();
 
 async function probe(url: string): Promise<{ state: ProbeState; status: number | null }> {
   const cached = probeCache.get(url);
   if (cached) return cached;
   const result = await fetchStatus(url);
+  if (result.state === 'redirect') result.status = redirectCodes.get(url) ?? result.status;
+  redirectCodes.delete(url);
   probeCache.set(url, result);
   return result;
 }

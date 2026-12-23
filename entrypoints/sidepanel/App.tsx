@@ -6,12 +6,15 @@ import {
   clearHighlightInTab,
   highlightInTab,
   runAudit,
+  withRedirects,
   type AnalyzeResult,
 } from './analyze';
 import { useTags } from './useTags';
+import { clearSitemapCache, useSitemaps } from './sitemaps';
+import { clearIndexChecks } from './indexChecks';
 import { HighlightContext, IconButton, cn, focusRing } from './components/ui';
 import Summary, { type AuditState } from './components/Summary';
-import type { DetailId } from './components/Details';
+import type { SectionId } from './components/Section';
 import { ToolsPanel } from './components/Tools';
 import { TechPanel } from './components/Tech';
 import { TagsPanel } from './components/Tags';
@@ -49,7 +52,7 @@ export default function App() {
   const [theme, setTheme] = useTheme();
   const [audit, setAudit] = React.useState<AuditState>({ for: -1, data: null, loading: false });
   // Which Summary sections are open; kept while moving between pages and tabs.
-  const [open, setOpen] = React.useState<ReadonlySet<DetailId>>(new Set());
+  const [open, setOpen] = React.useState<ReadonlySet<SectionId>>(new Set());
   const tabIdRef = React.useRef<number | null>(null);
   const spaTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,6 +62,10 @@ export default function App() {
     tabIdRef.current = res.tab?.id ?? null;
     setState(res);
     setLoading(false);
+    if (res.report?.http.traceStart) {
+      const report = await withRedirects(res.report);
+      setState((s) => (s.report === res.report ? { ...s, report } : s));
+    }
   }, []);
 
   React.useEffect(() => {
@@ -100,6 +107,8 @@ export default function App() {
   const hardReload = React.useCallback(() => {
     const id = tabIdRef.current;
     clearContainerCache();
+    clearSitemapCache();
+    clearIndexChecks();
     if (id != null) chrome.tabs.reload(id, { bypassCache: true }).catch(() => {});
   }, []);
 
@@ -107,7 +116,7 @@ export default function App() {
 
   const { state: tags, retry: retryTags } = useTags(report, state.tab?.id ?? null, tab === 'tags');
 
-  // The audit makes extra requests (source HTML, robots.txt, sitemaps), so it runs
+  // The audit makes extra requests (source HTML, robots.txt), so it runs
   // only while the Summary, which shows it, is in view.
   const wantsAudit = tab === 'summary';
   React.useEffect(() => {
@@ -120,7 +129,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsAudit, report]);
 
-  const toggleDetail = React.useCallback((id: DetailId) => {
+  const auditData = report && audit.for === report.collectedAt ? audit.data : null;
+  const sitemaps = useSitemaps(auditData ? audit.for : null, auditData?.robots.sitemaps ?? null, originOf(report?.finalUrl));
+
+  const toggleDetail = React.useCallback((id: SectionId) => {
     setOpen((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
@@ -152,6 +164,7 @@ export default function App() {
                   report={report}
                   tabId={state.tab?.id ?? -1}
                   audit={audit.for === report.collectedAt ? audit : null}
+                  sitemaps={sitemaps}
                   open={open}
                   onToggle={toggleDetail}
                 />
@@ -167,6 +180,14 @@ export default function App() {
       </div>
     </HighlightContext.Provider>
   );
+}
+
+function originOf(url?: string): string {
+  try {
+    return url ? new URL(url).origin : '';
+  } catch {
+    return '';
+  }
 }
 
 function Header({

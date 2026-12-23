@@ -64,6 +64,11 @@
   --sev-success: #16803c;
   --sev-success-soft: #e7f3ec;
 
+  /* Solid verdict fills with white text, over 4.5:1 in both themes. */
+  --fill-good: #16803c;
+  --fill-warn: #b35c00;
+  --fill-bad: #d4321f;
+
   --brand-elevation-rest: 0 1px 2px rgb(9 9 11 / 0.04);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
@@ -156,6 +161,10 @@
   --color-hover: var(--brand-hover);
   --color-selected: var(--brand-selected);
   --color-accent: var(--brand-accent);
+
+  --color-fill-good: var(--fill-good);
+  --color-fill-warn: var(--fill-warn);
+  --color-fill-bad: var(--fill-bad);
 
   --color-error: var(--sev-error);
   --color-error-soft: var(--sev-error-soft);

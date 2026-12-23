@@ -1,6 +1,9 @@
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
+const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 
 const PORT = 3123;
@@ -52,11 +55,20 @@ const server = http.createServer((req, res) => {
   }
   if (url === '/robots.txt') {
     res.writeHead(200, { ...NOSTORE, 'Content-Type': 'text/plain' });
-    return res.end(`User-agent: *\nDisallow: /secret\nSitemap: http://localhost:${PORT}/sitemap.xml\n`);
+    return res.end(`User-agent: *\nDisallow: /secret\nAllow: /\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: http://localhost:${PORT}/sitemap.xml\n`);
   }
   if (url === '/sitemap.xml') {
     res.writeHead(200, { ...NOSTORE, 'Content-Type': 'application/xml' });
-    return res.end('<?xml version="1.0"?><urlset></urlset>');
+    const child = (f) => `<sitemap><loc>http://localhost:${PORT}/${f}</loc><lastmod>2026-12-12</lastmod></sitemap>`;
+    return res.end(`<?xml version="1.0"?><sitemapindex>${child('sitemap-pages.xml')}${child('sitemap-gone.xml')}</sitemapindex>`);
+  }
+  if (url === '/sitemap-pages.xml') {
+    res.writeHead(200, { ...NOSTORE, 'Content-Type': 'application/xml' });
+    return res.end(`<urlset>${['dest', 'final', 'about'].map((u) => `<url><loc>http://localhost:${PORT}/${u}</loc></url>`).join('')}</urlset>`);
+  }
+  if (url === '/sitemap-gone.xml') {
+    res.writeHead(404, { ...NOSTORE, 'Content-Type': 'text/html' });
+    return res.end('gone');
   }
   if (url === '/dest' || url === '/final' || url === '/') {
     res.writeHead(200, { ...NOSTORE, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' });
@@ -88,6 +100,35 @@ const server = http.createServer((req, res) => {
   res.end(Buffer.from('89504e470d0a1a0a', 'hex'));
 });
 
+// A stand-in for Google, so the site: check runs end to end without searching for real.
+const GOOGLE_PORT = 3124;
+const google = { mode: 'captcha', asked: [] };
+function googleServer() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seo-console-e2e-'));
+  const [key, cert] = ['key.pem', 'cert.pem'].map((f) => path.join(dir, f));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=www.google.com', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const tls = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+  fs.rmSync(dir, { recursive: true });
+  const hit = (u) => `<div><a href="${u}"><h3>Result</h3></a></div>`;
+  const page = `http://localhost:${PORT}/dest`;
+  return https.createServer(tls, (req, res) => {
+    if (req.url.startsWith('/search')) google.asked.push(new URL(req.url, 'https://www.google.com').searchParams.get('q'));
+    if (google.mode === 'captcha' && req.url.startsWith('/search')) {
+      res.writeHead(302, { ...NOSTORE, Location: '/sorry/index?continue=x' });
+      return res.end();
+    }
+    const body = {
+      captcha: '<form id="captcha-form"></form>',
+      deeper: `<div id="search">${hit(`${page}/deeper`)}</div>`,
+      many: `<div id="search">${hit(`${page}/deeper`)}</div><a id="pnnext" href="/search?start=10">Next</a>`,
+      found: `<div id="search">${hit(`${page}/deeper`)}${hit(`${page}#:~:text=x`)}</div>`,
+      empty: '<div>Your search did not match any documents.</div>',
+    }[google.mode];
+    res.writeHead(200, { ...NOSTORE, 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><title>g</title><body>${body}</body>`);
+  });
+}
+
 const assert = (name, ok) => {
   console.log(`${ok ? '  ✓' : '  ✗ FAIL'}  ${name}`);
   return ok ? 1 : 0;
@@ -95,9 +136,18 @@ const assert = (name, ok) => {
 
 (async () => {
   await new Promise((r) => server.listen(PORT, r));
+  const gserver = googleServer();
+  await new Promise((r) => gserver.listen(GOOGLE_PORT, r));
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', // full build + new headless; headless_shell can't load extensions
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+    args: [
+      `--disable-extensions-except=${EXT}`,
+      `--load-extension=${EXT}`,
+      // Google is the stand-in above; no other host resolves, so nothing leaves this machine.
+      '--no-proxy-server',
+      `--host-resolver-rules=MAP www.google.com:443 127.0.0.1:${GOOGLE_PORT}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`,
+      '--ignore-certificate-errors',
+    ],
   });
 
   const warm = await context.newPage();
@@ -234,7 +284,7 @@ const assert = (name, ok) => {
   const L = p2.links || {};
   check('200 link → ok', L[`http://localhost:${PORT}/dest`] && L[`http://localhost:${PORT}/dest`].state === 'ok');
   check('404 link → broken', L[`http://localhost:${PORT}/404`] && L[`http://localhost:${PORT}/404`].state === 'broken');
-  check('302 link → redirect', L[`http://localhost:${PORT}/start`] && L[`http://localhost:${PORT}/start`].state === 'redirect');
+  check('302 link → redirect, with its own code', L[`http://localhost:${PORT}/start`] && L[`http://localhost:${PORT}/start`].state === 'redirect' && L[`http://localhost:${PORT}/start`].status === 302);
 
   // ── Phase 3: SPA navigation detection (MAIN-world history patch → event → bg) ──
   console.log('\n[SPA navigation detection]');
@@ -328,27 +378,86 @@ const assert = (name, ok) => {
     return el.scrollWidth <= el.clientWidth;
   })));
   const summary = panel.getByRole('tabpanel');
-  await summary.getByText('Allowed for Googlebot').waitFor({ timeout: 8000 }).catch(() => {});
-  const order = await summary.innerText();
-  check('Summary shows the response first', /^\s*STATUS\s+200/i.test(order));
-  check('Summary shows Core Web Vitals and the audit without a click', /core web vitals[\s\S]*audit[\s\S]*Allowed for Googlebot/i.test(order));
+  const sees = (loc) => loc.first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+  await sees(summary.getByText('Listed, but noindex'));
+  await sees(summary.getByText(/^GPTBot blocked/));
+  const text = (await summary.innerText()).replace(/\s+/g, ' ');
+  const order = ['200', 'Title', 'Description', 'Meta robots', 'Canonical', 'Speed', 'Headings', 'robots.txt', 'Sitemap', 'Images', 'Links', 'Schema', 'Social', 'Languages', 'With JavaScript'];
+  const at = order.map((w) => text.indexOf(w));
+  check('Summary in the agreed order', at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])));
+  check('starts with the status', /^200 localhost/.test(text));
+  check('noindex from the HTTP header shows on Meta robots', /Meta robots from HTTP header noindex follow/.test(text));
+  check('no X-Robots-Tag row', !/X-Robots-Tag/i.test(text));
+  check('canonical in full, pointing elsewhere', text.includes(`Points to another page http://localhost:${PORT}/final`));
+  check('outline without a click', text.includes('H4 Skipped level heading'));
+  check('robots.txt verdict and rule', /robots\.txt Googlebot allowed Allow: \/ GPTBot blocked/.test(text));
+  check('sitemap index followed, broken file counted', /Listed, but noindex 200 \/sitemap\.xml 3 URLs, 1 broken file/.test(text));
+  check('images: missing alt', /Images 2 1 missing alt/.test(text));
+  check('no language or script surprises', /Languages en, no hreflang/.test(text) && /With JavaScript Nothing important changes/.test(text));
   check('the name is not repeated under the Chrome panel bar', !(await panel.locator('header').innerText()).includes('SEO Console'));
+  check('nothing wider than the panel', await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth));
+
   const section = (name) => panel.getByRole('button', { name, expanded: false });
-  for (const [name, text] of [
-    [/^Headings/, 'Skipped level heading'],
+  for (const [name, inside] of [
+    [/^robots\.txt/, 'Rule that decides'],
+    [/^Sitemap/, 'Listed in the index, but missing'],
+    [/^Images/, 'no-alt.jpg'],
     [/^Links/, 'External blank'],
-    [/^Images/, 'Missing alt 1'],
-    [/^Schema/, 'Organization'],
+    [/^Schema/, 'Acme'],
     [/^Social/, 'og:title'],
+    [/^With JavaScript/, 'Source HTML'],
   ]) {
     await section(name).click();
-    const seen = await panel.locator('.ui-expand.is-open').getByText(text, { exact: false }).first()
-      .waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
-    check(`Summary opens ${String(name).slice(2, -1)} in place`, seen);
+    check(`opens ${String(name).slice(2, -1).replace('\\', '')} in place`, await sees(panel.locator('.ui-expand.is-open').getByText(inside, { exact: false })));
   }
+  check('the sitemap with this page is marked', await sees(panel.locator('#section-sitemap').getByText('This page', { exact: true })));
+  await panel.getByRole('button', { name: 'Check for broken links' }).click();
+  check('link check reports in the section', await sees(panel.getByText(/3 checked/)));
   await panel.getByRole('button', { name: /^Links/, expanded: true }).click();
   await panel.waitForTimeout(350);
   check('closing a section hides it', !(await panel.getByText('External blank').isVisible()));
+  await panel.getByRole('button', { name: /^Links/, expanded: false }).click();
+  check('link results survive closing', await sees(panel.getByText(/3 checked/)));
+
+  console.log('\n[site: check]');
+  const googleTabs = () => context.pages().filter((p) => p.url().startsWith('https://www.google.com/'));
+  const pill = (name) => panel.getByRole('button', { name, exact: true });
+  check('nothing is searched until asked', google.asked.length === 0 && (await sees(pill('Check index'))));
+
+  await pill('Check index').click();
+  check('captcha is reported, not mistaken for "not found"', await sees(pill('Verify')));
+  await panel.waitForTimeout(300);
+  check('the background tab is closed again', googleTabs().length === 0);
+  await pill('Verify').click();
+  check('Verify opens Google and lets you check again', await sees(pill('Check index')));
+  await panel.waitForTimeout(500);
+  check('that tab stays open for the person', googleTabs().length === 1);
+  for (const p of googleTabs()) await p.close();
+  await panel.bringToFront();
+
+  google.mode = 'found';
+  google.asked.length = 0;
+  await pill('Check index').click();
+  check('found, while the page says noindex', await sees(pill('Still indexed')));
+  check('one search per click', google.asked.join() === `site:localhost:${PORT}/dest`);
+  await pill('Still indexed').hover();
+  check('the pill explains itself', await sees(panel.getByRole('tooltip')));
+
+  const answer = (mode) => {
+    google.mode = mode;
+    return panel.evaluate(
+      ([tabId, url]) => chrome.runtime.sendMessage({ type: 'seo-console/check-index', tabId, url }).then((r) => r.state),
+      [result.tabId, `http://localhost:${PORT}/dest`],
+    );
+  };
+  check('only deeper pages → missing', (await answer('deeper')) === 'missing');
+  check('deeper pages with more to come → unsure', (await answer('many')) === 'unsure');
+  check('no results → missing', (await answer('empty')) === 'missing');
+
+  // The same page reached through a redirect.
+  await page.goto(`http://localhost:${PORT}/start`, { waitUntil: 'load' });
+  await panel.reload({ waitUntil: 'domcontentloaded' });
+  check('redirect shown with its code', await sees(panel.getByText('redirects here')) && /302 http:\/\/localhost:\d+\/start redirects here/.test((await panel.getByRole('tabpanel').innerText()).replace(/\s+/g, ' ')));
 
   await panel.getByRole('tab', { name: /^Tags/ }).click();
   await panel.getByText('5 Google tags inside').waitFor({ timeout: 8000 }).catch(() => {});
@@ -401,6 +510,7 @@ const assert = (name, ok) => {
   console.log(`\n${pass}/${total} checks passed`);
 
   await context.close();
+  gserver.close();
   server.close();
   process.exit(pass === total ? 0 : 1);
 })().catch((e) => {

@@ -46,3 +46,41 @@ function numRow(field: string, rendered: number, source: number): DiffRow {
 function disp(v: string | null): string {
   return v == null || v.trim() === '' ? '—' : v.trim();
 }
+
+export interface DiffSummary {
+  text: string;
+  /** Whether a crawler that skips JavaScript would miss something that matters. */
+  matters: boolean;
+}
+
+const NAMES: Record<string, string> = {
+  Title: 'title',
+  'Meta description': 'description',
+  Canonical: 'canonical',
+  'Meta robots': 'robots tag',
+  H1: 'H1',
+};
+
+/** One line on what JavaScript changes, e.g. "Adds the H1 and 860 words". */
+export function summarizeDiff(rows: DiffRow[]): DiffSummary {
+  const key = rows.filter((r) => r.field in NAMES);
+  const names = (status: DiffStatus) => key.filter((r) => r.status === status).map((r) => NAMES[r.field]!);
+  const words = rows.find((r) => r.field === 'Word count');
+  const gained = words ? Number(words.rendered) - Number(words.source) : 0;
+  const bigGain = !!words && gained > Math.max(50, Number(words.source) * 0.2);
+
+  const adds = names('rendered-only').map((n) => `the ${n}`);
+  if (bigGain) adds.push(`${gained.toLocaleString('en-US')} words`);
+  const parts = [
+    adds.length && `adds ${join(adds)}`,
+    names('changed').length && `changes ${join(names('changed').map((n) => `the ${n}`))}`,
+    names('source-only').length && `removes ${join(names('source-only').map((n) => `the ${n}`))}`,
+  ].filter(Boolean) as string[];
+  if (!parts.length) return { text: 'Nothing important changes', matters: false };
+  const text = join(parts);
+  return { text: text[0]!.toUpperCase() + text.slice(1), matters: true };
+}
+
+function join(list: string[]): string {
+  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]!;
+}

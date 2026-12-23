@@ -3,9 +3,9 @@
 A Chrome (Manifest V3) extension that inspects on-page SEO for the active tab and
 shows everything in a **Side Panel**: HTTP status & redirects, meta tags,
 heading outline, images, links, Open Graph /
-Twitter cards, JSON-LD structured data, an indexability & robots.txt audit, a
-rendered-vs-source diff, and a broken-link checker — with a rules engine that
-flags issues and lets you click any finding to highlight the element on the page.
+Twitter cards, JSON-LD structured data, a `site:` index check, robots.txt and
+sitemap details, a rendered-vs-source diff, and a broken-link checker. Headings,
+links and images can be highlighted on the page.
 
 Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 **SEO Console design system** (Euclid Circular A, ink-based neutrals, light + dark).
@@ -20,18 +20,19 @@ Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 
 | Area | Details |
 |------|---------|
-| **HTTP** | Status code (2xx/3xx/4xx/5xx), redirect chain, `X-Robots-Tag`, `Content-Type`. Captured via `chrome.webRequest`; falls back to the Performance API. |
+| **HTTP** | Status code (2xx/3xx/4xx/5xx) and redirect chain. Captured via `chrome.webRequest`; falls back to the Performance API. A `noindex`/`nofollow` in the `X-Robots-Tag` header shows on the Meta robots line. |
 | **Meta** | `title`, `description`, `canonical`, `robots`, `lang`, `charset`, `viewport`, `hreflang`. |
 | **Title & description length** | Measured in **pixels** (not characters) against Google's desktop truncation budget, and flagged in the Summary when too wide. |
 | **Headings** | Full H1–H6 outline, click-to-highlight, with checks for missing/multiple H1, skipped levels, empty headings. |
 | **Images** | Missing `alt`, empty `alt` (decorative), missing `width`/`height` (CLS), format, natural size, transfer size, large-image flag. |
-| **Links** | Internal vs external, `nofollow`/`sponsored`/`ugc`, empty anchor text, `target="_blank"` without `rel="noopener"`, generic anchors. Filter + counts. |
+| **Links** | Internal vs external, `nofollow`/`sponsored`/`ugc`, empty link text. Filter + counts. |
 | **Social** | Open Graph & Twitter Card preview + raw key/values. |
-| **Schema** | JSON-LD discovery, type detection, validity, collapsible raw view. |
+| **Schema** | JSON-LD as readable property rows (`@graph` opened up, breadcrumbs as a trail), with the raw JSON one click away. Invalid blocks show the parser's error. |
 | **Rules engine** | ~25 rules → issues with severity (error/warning/info), an SEO score, and a highlight target per issue. |
 | **Export** | Report (JSON), Issues (CSV), Links (CSV). |
-| **Indexability** *(Phase 2)* | A single verdict (Indexable / Blocked) combining `meta robots`, `X-Robots-Tag` and robots.txt, with each signal shown. |
-| **robots.txt + sitemaps** *(Phase 2)* | Fetches & evaluates robots.txt for Googlebot (approximate: longest-match, `*`/`$` wildcards), shows the matched rule, and probes sitemap URLs. |
+| **Index check** *(v2.6)* | *Check index* searches Google for `site:<this URL>` in a background tab, reads the results and closes the tab. The page itself must be among them: *Indexed*, *Not found*, *Still indexed* (the page now says `noindex`) or *Not sure*. A captcha or unknown layout is reported as such, never as "not found". Runs only on click, one search each; the URL (without campaign parameters) goes to Google. |
+| **robots.txt** | Who may crawl the page (Googlebot, Bingbot, GPTBot…), the rule that decides for each (most specific group, longest match, `*`/`$`), and the file with that line marked. |
+| **Sitemaps** *(v2.6)* | Reads the sitemaps named in robots.txt (else `/sitemap.xml`), follows indexes, handles `.gz` and text lists, and says whether this page is listed and in which file. 30 files per go; until all are read it never claims "not listed". |
 | **Rendered vs source** *(Phase 2)* | Diffs the live DOM against the raw server HTML and flags SEO elements that exist **only after JavaScript runs** (crawlers may miss them). |
 | **Broken-link checker** *(Phase 2)* | Checks every link from the background worker (HEAD→GET, 5 concurrent, 8 s timeout, cached). 401/403/405/429 → "unknown" to avoid false positives from WAFs. |
 | **Core Web Vitals** *(Phase 3)* | LCP, INP, CLS, FCP, TTFB measured live via `PerformanceObserver`, colour-rated against Google's thresholds (good / needs-improvement / poor). |
@@ -45,17 +46,17 @@ Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 | **UI polish** *(v1.3)* | Brand logos for most detected techs; Links show follow (solid) vs nofollow (dashed) borders; Headings wrap long text; Audit values wrap fully with copy buttons; the header is slimmed to theme + hard-reload (Ctrl+Shift+R equivalent). |
 | **Google tags** *(v2.4)* | The Tags tab nests GA4, Google Ads, Floodlight and UA tags under the **GTM container that wraps them**, read from each container's published `gtm.js` (`lib/gtags/container.ts`). Status per tag: *Hit sent* (a measurement request was seen), *Loaded*, or *Not on this page* (only set up in the container). |
 
-Four tabs, all visible at any panel width: **Summary · Tags · Tech · Tools**. The Summary shows the response, the
-overview, Core Web Vitals and the audit; Headings, Links, Images, Schema and Social are rows in it that open in place.
+Four tabs, all visible at any panel width: **Summary · Tags · Tech · Tools**.
 
-The Summary leads with a COMMON overview (doctype, lang, content type, canonical,
-title/description with character counts, robots…) and a visual redirect trace with
-copy buttons. Its Audit section holds indexability/robots/source-diff; the Tools tab
-holds the page toggles:
+The Summary is one column: status, redirects and index state; title, description, meta robots and canonical; speed;
+the heading outline; robots.txt and sitemap; images; then links, schema, social, languages and what JavaScript changes.
+Each row says the result without a click and opens in place for the detail. Solid pills are kept for codes and
+verdicts (200/301/404, index/noindex, speed, index state); everything else is coloured text. Doctype, viewport and
+page language only show up when something is wrong with them.
 
-| Tech | Audit | Tools |
+| Tech | robots.txt + sitemap | Tools |
 |---|---|---|
-| ![Tech](docs/ui-tech.png) | ![Audit](docs/ui-audit.png) | ![Tools](docs/ui-tools.png) |
+| ![Tech](docs/ui-tech.png) | ![robots.txt and sitemap](docs/ui-crawl.png) | ![Tools](docs/ui-tools.png) |
 
 The extension auto-re-analyzes when you switch tabs or a page finishes loading.
 
@@ -123,8 +124,9 @@ entrypoints/
                         fetches raw source HTML & robots.txt, highlights elements,
                         relays SPA URL changes.
   history.content.ts    MAIN world: patches history.pushState → DOM event bridge.
-  sidepanel/            React UI (Summary, Audit, Headings, Images, Links, Social,
-                        Schema) + Settings panel.
+  sidepanel/            React UI: Summary (Summary, Crawl, Panels, Section, IndexPill),
+                        Tags, Tech, Tools. sitemaps.ts reads sitemaps, indexChecks.ts
+                        keeps site: answers.
     style.css           @font-face, brand tokens (light/dark), @theme inline.
 public/fonts/           Euclid Circular A woff2 (self-hosted).
 lib/
@@ -132,7 +134,11 @@ lib/
                         social, source, vitals).
   rules/                One file per category; each exports Rule[] (id + evaluate()).
   audit/                Phase 2 pure logic: robots.ts (parse + Googlebot eval),
-                        diff.ts (rendered-vs-source), indexability.ts, probe.ts (classify).
+                        diff.ts (rendered-vs-source), directives.ts (robots meta + header),
+                        sitemap.ts (parse + find a page), probe.ts (classify).
+  indexcheck.ts         site: query and what its results mean (read by collectors/serp.ts).
+  schema-view.ts        JSON-LD → property rows.
+  url.ts                Comparing and shortening addresses.
   vitals.ts             Core Web Vitals thresholds + ratings (pure).
   settings.ts           User rule thresholds (storage-backed singleton).
   collectors/outline.ts Injects the outline-headings overlay (Tools tab).
@@ -146,10 +152,10 @@ lib/
 
 **Data flow:** the side panel asks the content script for a `DomCollection` and
 the background worker for the `HttpRecord`, then `buildReport()` merges them,
-runs the rules, and renders. The **Audit** tab lazily runs extra work on first
-open — the content script fetches the raw source HTML and robots.txt, and the
-background worker checks link/sitemap URLs cross-origin (it has the host grant,
-so it isn't blocked by CORS). The broken-link checker **streams** each result
+runs the rules, and renders. While the Summary is in view the content script also
+fetches the raw source HTML and robots.txt, the side panel reads the sitemaps, and
+on request the background worker checks links cross-origin (it has the host grant,
+so it isn't blocked by CORS) or runs one `site:` search. The broken-link checker **streams** each result
 back via `runtime.sendMessage`. Collectors, rules and the audit logic are pure
 functions over plain objects, so they're trivially testable (see below).
 
@@ -161,8 +167,8 @@ The project ships with check scripts (in `test/`):
 
 ```bash
 npm run test:unit    # rules engine + report assembler against a synthetic page
-npm run test:audit   # robots.txt matching, link classification, source diff,
-                     # indexability, Core Web Vitals ratings
+npm run test:audit   # robots.txt matching, robots directives, sitemaps, site: verdicts,
+                     # source diff, schema rows, URLs, Core Web Vitals ratings
 npm run test:tech    # technology detection (scripts/headers/markup, versions, dedupe)
 npm run test:e2e     # loads the built extension in Chromium (Playwright) and drives the
                      # live pipeline: webRequest, content collectors, Core Web Vitals,
@@ -224,6 +230,7 @@ grant).
 - **v1.3 — done:** bundled brand logos, more Tools (disable cookies/popups, outline
   links, ruler), link follow/nofollow borders, wrapping Headings/Audit with copy,
   slimmed header with a cache-bypass hard reload.
+- **v2.6 — done:** one-column Summary, `site:` index check, robots.txt per bot, sitemap reader.
 - **Deferred (pre-publish):** optional host-permission flow — moving `<all_urls>`
   to `optional_host_permissions` with dynamic content-script registration and an
   `activeTab` fallback. It trades the frictionless multi-tab UX for a smaller
