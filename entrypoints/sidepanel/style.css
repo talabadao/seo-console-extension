@@ -30,36 +30,42 @@
   font-display: swap;
 }
 
-/* ── Brand tokens (SEO Console design system) ────────────────────────────
+/* ── Brand tokens (SEO Console design system, Foundations v3) ─────────────
+   Values mirror app/globals.css in seo-console-official. Warning text uses its
+   --brand-warning (#b45309): the --warn hue is under 4:1 at these text sizes.
    Light-first; color is for data and state, never chrome. Ink is the one
    primary action per view. Light and dark both work: dark via prefers-color
    or [data-theme="dark"]; [data-theme="light"] forces light. */
 :root {
-  --brand-canvas: #f8f9fa;
+  --brand-canvas: #f7f7f8;
   --brand-card: #ffffff;
   --brand-elevated: #ffffff;
-  --brand-ink: #111111;
-  --brand-ink-pressed: #242424;
+  --brand-ink: #18181b;
+  --brand-ink-pressed: #2c2c31;
   --brand-on-ink: #ffffff;
-  --brand-text: #111111;
-  --brand-text-body: #374151;
-  --brand-text-muted: #6b7280;
-  --brand-text-muted-soft: #898989;
-  --brand-hairline: #e5e7eb;
-  --brand-hairline-soft: #f3f4f6;
-  --brand-hover: #f3f4f6;
-  --brand-selected: #eef2ff;
-  --brand-accent: #3b82f6;
-  --brand-focus-ring: #3b82f6;
+  --brand-text: #18181b;
+  --brand-text-body: #3f3f46;
+  --brand-text-muted: #63636b;
+  --brand-text-muted-soft: #8b8b94;
+  --brand-hairline: #e6e6e9;
+  --brand-hairline-soft: #efeff1;
+  --brand-hover: #f1f1f3;
+  --brand-neutral-soft: #c9c9cf;
+  --brand-selected: #eef3fe;
+  --brand-accent: #2563eb;
+  --brand-focus-ring: #2563eb;
 
-  --sev-error: #dc2626;
-  --sev-error-soft: #fef2f2;
+  --sev-error: #d4321f;
+  --sev-error-soft: #fbe9e7;
   --sev-warning: #b45309;
-  --sev-warning-soft: #fffbeb;
+  --sev-warning-soft: #fdf3e4;
   --sev-info: #2563eb;
-  --sev-info-soft: #eff6ff;
-  --sev-success: #15803d;
-  --sev-success-soft: #f0fdf4;
+  --sev-info-soft: #eef3fe;
+  --sev-success: #16803c;
+  --sev-success-soft: #e7f3ec;
+
+  --brand-elevation-rest: 0 1px 2px rgb(9 9 11 / 0.04);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --serp-title: #1a0dab;
   --serp-url: #006621;
@@ -71,31 +77,34 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --brand-canvas: #0f1115;
-    --brand-card: #16181d;
-    --brand-elevated: #1c1f26;
-    --brand-ink: #f3f4f6;
-    --brand-ink-pressed: #d1d5db;
-    --brand-on-ink: #111111;
-    --brand-text: #f3f4f6;
-    --brand-text-body: #d1d5db;
-    --brand-text-muted: #9ca3af;
-    --brand-text-muted-soft: #6b7280;
-    --brand-hairline: #2a2e35;
-    --brand-hairline-soft: #1f2329;
-    --brand-hover: #1f2329;
-    --brand-selected: #1e1f3a;
-    --brand-accent: #60a5fa;
-    --brand-focus-ring: #60a5fa;
+    --brand-canvas: #0b0b0d;
+    --brand-card: #131316;
+    --brand-elevated: #1a1a1e;
+    --brand-ink: #ededef;
+    --brand-ink-pressed: #d4d4d8;
+    --brand-on-ink: #0b0b0d;
+    --brand-text: #ededef;
+    --brand-text-body: #d4d4d8;
+    --brand-text-muted: #a1a1aa;
+    --brand-text-muted-soft: #71717a;
+    --brand-hairline: #26262c;
+    --brand-hairline-soft: #1d1d22;
+    --brand-hover: #1e1e21;
+    --brand-neutral-soft: #3f3f46;
+    --brand-selected: #15213a;
+    --brand-accent: #5b96ff;
+    --brand-focus-ring: #5b96ff;
 
     --sev-error: #f87171;
-    --sev-error-soft: #2a1416;
-    --sev-warning: #fbbf24;
-    --sev-warning-soft: #241c0a;
-    --sev-info: #60a5fa;
-    --sev-info-soft: #0f1d33;
+    --sev-error-soft: #2b1719;
+    --sev-warning: #f0a33a;
+    --sev-warning-soft: #291f12;
+    --sev-info: #5b96ff;
+    --sev-info-soft: #15213a;
     --sev-success: #4ade80;
-    --sev-success-soft: #0c2015;
+    --sev-success-soft: #12251a;
+
+    --brand-elevation-rest: 0 1px 2px rgb(0 0 0 / 0.3);
 
     --serp-title: #8ab4f8;
     --serp-url: #5fae7f;
@@ -103,31 +112,34 @@
 }
 
 :root[data-theme='dark'] {
-  --brand-canvas: #0f1115;
-  --brand-card: #16181d;
-  --brand-elevated: #1c1f26;
-  --brand-ink: #f3f4f6;
-  --brand-ink-pressed: #d1d5db;
-  --brand-on-ink: #111111;
-  --brand-text: #f3f4f6;
-  --brand-text-body: #d1d5db;
-  --brand-text-muted: #9ca3af;
-  --brand-text-muted-soft: #6b7280;
-  --brand-hairline: #2a2e35;
-  --brand-hairline-soft: #1f2329;
-  --brand-hover: #1f2329;
-  --brand-selected: #1e1f3a;
-  --brand-accent: #60a5fa;
-  --brand-focus-ring: #60a5fa;
+  --brand-canvas: #0b0b0d;
+  --brand-card: #131316;
+  --brand-elevated: #1a1a1e;
+  --brand-ink: #ededef;
+  --brand-ink-pressed: #d4d4d8;
+  --brand-on-ink: #0b0b0d;
+  --brand-text: #ededef;
+  --brand-text-body: #d4d4d8;
+  --brand-text-muted: #a1a1aa;
+  --brand-text-muted-soft: #71717a;
+  --brand-hairline: #26262c;
+  --brand-hairline-soft: #1d1d22;
+  --brand-hover: #1e1e21;
+  --brand-neutral-soft: #3f3f46;
+  --brand-selected: #15213a;
+  --brand-accent: #5b96ff;
+  --brand-focus-ring: #5b96ff;
 
   --sev-error: #f87171;
-  --sev-error-soft: #2a1416;
-  --sev-warning: #fbbf24;
-  --sev-warning-soft: #241c0a;
-  --sev-info: #60a5fa;
-  --sev-info-soft: #0f1d33;
+  --sev-error-soft: #2b1719;
+  --sev-warning: #f0a33a;
+  --sev-warning-soft: #291f12;
+  --sev-info: #5b96ff;
+  --sev-info-soft: #15213a;
   --sev-success: #4ade80;
-  --sev-success-soft: #0c2015;
+  --sev-success-soft: #12251a;
+
+  --brand-elevation-rest: 0 1px 2px rgb(0 0 0 / 0.3);
 
   --serp-title: #8ab4f8;
   --serp-url: #5fae7f;
@@ -184,32 +196,34 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Motion: short, eased transitions used across the app ─────────────────── */
-@keyframes cs-pop {
-  from { opacity: 0; transform: scale(0.985) translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
+/* ── Motion (Foundations v3): short, ease-out only, no scaling on press ───── */
 @keyframes cs-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes cs-slide-up {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes cs-slide-down {
-  from { opacity: 0; transform: translateY(-8px); }
+  from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes cs-toast {
-  from { opacity: 0; transform: translateY(6px) scale(0.96); }
-  to { opacity: 1; transform: none; }
+.anim-fade { animation: cs-fade 150ms var(--ease-out) both; }
+.anim-pop, .anim-slide-up, .anim-toast { animation: cs-slide-up 200ms var(--ease-out) both; }
+.anim-slide-down { animation: cs-slide-down 200ms var(--ease-out) both; }
+
+/* Opens in place by animating the row track, so the height is never hard-coded.
+   A closed section is also hidden from the keyboard and screen readers. */
+.ui-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transition: grid-template-rows 200ms var(--ease-out), opacity 150ms ease-out, visibility 200ms;
 }
-.anim-pop { animation: cs-pop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.anim-fade { animation: cs-fade 0.18s ease both; }
-.anim-slide-up { animation: cs-slide-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.anim-slide-down { animation: cs-slide-down 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.anim-toast { animation: cs-toast 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ui-expand > * { min-height: 0; overflow: hidden; }
+.ui-expand.is-open { grid-template-rows: 1fr; visibility: visible; opacity: 1; }
 
 /* Faint checkerboard behind the screenshot canvas so transparency reads clearly. */
 .cs-checker {
@@ -226,6 +240,7 @@ body {
   .anim-pop, .anim-fade, .anim-slide-up, .anim-slide-down, .anim-toast {
     animation: none;
   }
+  .ui-expand { transition: none; }
 }
 
 /* Thin, quiet scrollbars */

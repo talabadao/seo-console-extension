@@ -3,6 +3,8 @@ import type { LinkResult, ProbeState, SourceSnapshot } from './audit/types';
 
 export const MSG = {
   COLLECT_DOM: 'seo-console/collect-dom',
+  COLLECT_TAGS: 'seo-console/collect-tags',
+  TAG_VARIABLES: 'seo-console/tag-variables',
   GET_HTTP: 'seo-console/get-http',
   HIGHLIGHT: 'seo-console/highlight',
   CLEAR_HIGHLIGHT: 'seo-console/clear-highlight',

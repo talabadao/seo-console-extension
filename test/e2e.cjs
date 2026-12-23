@@ -16,9 +16,9 @@ const PAGE_HTML = `<!doctype html>
   <meta property="og:title" content="OG Title">
   <meta property="og:image" content="http://localhost:${PORT}/img.png">
   <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
-  <script src="https://www.googletagmanager.com/gtm.js?id=GTM-TEST123"></script>
+  <script src="/gtm.js?id=GTM-TEST123"></script>
   <script src="https://www.googletagmanager.com/gtag/js?id=G-E2ETEST001"></script>
-  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('config','G-E2ETEST001');ga('create','UA-99999-1','auto');</script>
+  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('config','G-E2ETEST001');gtag('config','G-RUNTIME001');ga('create','UA-99999-1','auto');</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Acme"}</script>
 </head>
 <body>
@@ -60,6 +60,17 @@ const server = http.createServer((req, res) => {
   if (url === '/dest' || url === '/final' || url === '/') {
     res.writeHead(200, { ...NOSTORE, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' });
     return res.end(PAGE_HTML);
+  }
+  if (url === '/gtm.js') {
+    // A first-party GTM container: one tag that is on the page, two that aren't, and
+    // one id taken from the data layer. Plus the parts of GTM's runtime we read.
+    res.writeHead(200, { ...NOSTORE, 'Content-Type': 'application/javascript' });
+    return res.end(`(function(){var data = {"resource": {"version":"1",
+      "macros":[{"function":"__c","vtp_value":"G-E2ETEST001"},{"function":"__v","vtp_name":"ga4_id"}],
+      "tags":[{"function":"__googtag","vtp_tagId":["macro",0]},{"function":"__googtag","vtp_tagId":"G-ELSEWHERE1"},
+        {"function":"__googtag","vtp_tagId":["macro",1]},{"function":"__awct","vtp_conversionId":"825793576"}]}};
+      window.google_tag_manager = {'GTM-TEST123': {dataLayer: {get: (k) => ({ga4_id: 'G-FROMPAGE01'})[k]}}};
+      window.google_tag_data = {tidr: {container: {'G-RUNTIME001': {parent: {ctid: 'GTM-TEST123'}}}}};})();`);
   }
   if (url === '/xfo') {
     // Refuses to be framed — the Responsive Viewer's DNR rule must strip these.
@@ -295,6 +306,56 @@ const assert = (name, ok) => {
   await toggle('seo-console/inspector', false);
   await page.waitForTimeout(200);
   check('inspector overlay removed', await page.evaluate(() => !document.getElementById('seo-console-inspector')));
+
+  // ── Side panel UI, analysing the test page at the narrowest panel width ──
+  console.log('\n[side panel]');
+  const panel = await context.newPage();
+  await panel.setViewportSize({ width: 360, height: 800 });
+  await panel.addInitScript(({ id, url }) => {
+    // As a tab the panel would analyse itself; point it at the test page.
+    const real = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = (q) => (q && q.active ? Promise.resolve([{ id, url, active: true }]) : real(q));
+  }, { id: result.tabId, url: `http://localhost:${PORT}/dest` });
+  await panel.goto(`chrome-extension://${extId}/sidepanel.html`, { waitUntil: 'domcontentloaded' });
+  await panel.getByRole('tab').first().waitFor({ timeout: 8000 });
+  const tabs = await panel.getByRole('tab').evaluateAll((els) =>
+    els.map((e) => ({ text: e.textContent, right: e.getBoundingClientRect().right })),
+  );
+  check('four tabs', tabs.map((t) => t.text.replace(/\d+$/, '')).join() === 'Summary,Tags,Tech,Tools');
+  check('every tab fits without scrolling', tabs.every((t) => t.right <= 360) && (await panel.evaluate(() => {
+    const el = document.querySelector('[role=tablist]');
+    return el.scrollWidth <= el.clientWidth;
+  })));
+  const section = (name) => panel.getByRole('button', { name, expanded: false });
+  for (const [name, text] of [
+    [/^Audit/, 'robots.txt'],
+    [/^Headings/, 'Skipped level heading'],
+    [/^Links/, 'External blank'],
+    [/^Images/, 'Missing alt 1'],
+    [/^Schema/, 'Organization'],
+    [/^Social/, 'og:title'],
+  ]) {
+    await section(name).click();
+    const seen = await panel.locator('.ui-expand.is-open').getByText(text, { exact: false }).first()
+      .waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+    check(`Summary opens ${String(name).slice(2, -1)} in place`, seen);
+  }
+  await panel.getByRole('button', { name: /^Links/, expanded: true }).click();
+  await panel.waitForTimeout(350);
+  check('closing a section hides it', !(await panel.getByText('External blank').isVisible()));
+
+  await panel.getByRole('tab', { name: /^Tags/ }).click();
+  await panel.getByText('5 Google tags inside').waitFor({ timeout: 8000 }).catch(() => {});
+  const nested = await panel.locator('section', { hasText: 'GTM-TEST123' }).locator('li').allInnerTexts();
+  const line = (id) => (nested.find((t) => t.includes(id)) || '').replace(/\s+/g, ' ');
+  check('GTM container lists what it wraps', nested.length === 5);
+  check('id the container takes from the data layer', !!line('G-FROMPAGE01'));
+  check('tag the runtime says GTM loaded', /Loaded/.test(line('G-RUNTIME001')));
+  check('wrapped GA4 on this page', /Loaded|Hit sent/.test(line('G-E2ETEST001')) && nested[0].includes('G-E2ETEST001'));
+  check('wrapped Google Ads not seen here', /Not on this page/.test(line('AW-825793576')));
+  const loose = await panel.locator('section', { hasText: 'Not in a GTM container' }).innerText();
+  check('tag outside GTM listed separately', /UA-99999-1/.test(loose) && !/G-E2ETEST001/.test(loose));
+  await panel.close();
 
   // ── Responsive viewer: DNR strips X-Frame-Options / CSP so pages still frame ──
   console.log('\n[responsive viewer]');

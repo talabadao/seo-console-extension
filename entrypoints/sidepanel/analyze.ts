@@ -5,6 +5,9 @@ import type { DomCollection, HttpRecord, PageReport } from '@/lib/types';
 import { parseRobots, evaluateRobots } from '@/lib/audit/robots';
 import { diffRenderedVsSource } from '@/lib/audit/diff';
 import { computeIndexability } from '@/lib/audit/indexability';
+import { parseContainer, tagFromValue } from '@/lib/gtags/container';
+import { tagKey } from '@/lib/gtags/detect';
+import type { ContainerResult, GoogleTag, PageTags } from '@/lib/gtags/types';
 import type { AuditResult, LinkResult, RobotsCheck, SitemapInfo, SourceSnapshot } from '@/lib/audit/types';
 
 export interface AnalyzeResult {
@@ -135,6 +138,58 @@ export async function runAudit(tabId: number, report: PageReport): Promise<Audit
     indexability: computeIndexability(report, robots),
     sitemaps,
   };
+}
+
+// ── Google tags: page evidence + published container contents ───────────────
+export async function collectTags(tabId: number): Promise<PageTags | null> {
+  const res = await sendToTab<PageTags | { error: string }>(tabId, { type: MSG.COLLECT_TAGS });
+  return res && 'tags' in res ? res : null;
+}
+
+/** Read a container, then look up on the page the ids it takes from the data layer. */
+export async function readContainer(tabId: number, tag: GoogleTag): Promise<ContainerResult> {
+  const file = await fetchContainer(tag);
+  if (!file.ok || !file.variables.length) return file;
+  const names = [...new Set(file.variables.map((v) => v.name))];
+  const values = (await sendToTab<Record<string, string>>(tabId, { type: MSG.TAG_VARIABLES, container: tag.id, names })) ?? {};
+  const tags = new Map(file.tags.map((t) => [tagKey(t), t]));
+  for (const { name, prefix } of file.variables) {
+    const ref = values[name] ? tagFromValue(values[name], prefix) : null;
+    if (ref) tags.set(tagKey(ref), ref);
+  }
+  return { ...file, tags: [...tags.values()] };
+}
+
+const CONTAINER_TIMEOUT_MS = 10000;
+const containerCache = new Map<string, ContainerResult>();
+
+/** Forget container files, so a hard reload picks up a newly published version. */
+export function clearContainerCache(): void {
+  containerCache.clear();
+}
+
+/** Download a GTM container's public file (no cookies) and list the tags in it. */
+async function fetchContainer(tag: GoogleTag): Promise<ContainerResult> {
+  const cached = containerCache.get(tag.id);
+  if (cached) return cached;
+  // Sites can serve GTM from their own domain; use the URL the page used first.
+  const official = `https://www.googletagmanager.com/gtm.js?id=${tag.id}`;
+  const own = tag.src && /^https?:/i.test(tag.src) && tag.src.includes(`id=${tag.id}`) ? tag.src : null;
+  let result: ContainerResult = { ok: false, error: 'no response' };
+  for (const url of new Set([own ?? official, official])) {
+    try {
+      const res = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(CONTAINER_TIMEOUT_MS) });
+      if (res.ok) {
+        result = parseContainer(await res.text(), tag.id);
+        containerCache.set(tag.id, result);
+        return result;
+      }
+      result = { ok: false, error: `HTTP ${res.status}` };
+    } catch (e) {
+      result = { ok: false, error: e instanceof DOMException && e.name === 'TimeoutError' ? 'timed out' : 'network error' };
+    }
+  }
+  return result;
 }
 
 // ── Phase 2: broken-link checking ───────────────────────────────────────────

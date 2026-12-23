@@ -1,126 +1,192 @@
 import React from 'react';
-import type { PageReport } from '@/lib/types';
-import type { GoogleTag, GoogleTagType } from '@/lib/gtags/types';
-import { TAG_META } from '@/lib/gtags/types';
-import { Badge, CopyButton, Empty, SectionTitle, cn } from './ui';
+import type { GoogleTag, GoogleTagType, TagRef } from '@/lib/gtags/types';
+import { TAG_LABEL } from '@/lib/gtags/types';
+import { buildTagTree, type ContainerNode } from '@/lib/gtags/tree';
+import type { TagState } from '../useTags';
+import { cn, CopyButton, Empty, focusRing, SectionTitle, SeverityIcon } from './ui';
+import { GoogleTagLogo } from './GoogleIcons';
 
-// Categorical identity colour per Google tag family (data encoding, not chrome).
-const TYPE_COLOR: Record<GoogleTagType, { fg: string; bg: string }> = {
-  gtm: { fg: '#4f46e5', bg: 'rgba(79,70,229,0.12)' },
-  ga4: { fg: '#1a73e8', bg: 'rgba(26,115,232,0.12)' },
-  ua: { fg: '#6b7280', bg: 'rgba(107,114,128,0.14)' },
-  ads: { fg: '#16803c', bg: 'rgba(22,128,60,0.12)' },
-  floodlight: { fg: '#00897b', bg: 'rgba(0,137,123,0.14)' },
-};
+const SHORT_LABEL: Record<GoogleTagType, string> = { ...TAG_LABEL, gtm: 'GTM', ga4: 'GA4', ua: 'UA' };
 
-const VIA_LABEL: Record<GoogleTag['via'], string> = {
-  script: 'script tag',
-  noscript: 'container',
-  inline: 'inline config',
-};
+/** Rows shown before “Show more”; tags on this page always show. */
+const MAX_ROWS = 10;
 
-export function TagsPanel({ report }: { report: PageReport }) {
-  const tags = report.gtags ?? [];
+export function TagsPanel({ state, onRetry }: { state: TagState; onRetry: () => void }) {
+  const { tags, parents, containers } = state;
+  const tree = React.useMemo(() => buildTagTree({ tags, parents }, containers), [tags, parents, containers]);
 
   if (!tags.length) {
     return (
       <Empty>
-        No Google tags found on this page. SEO Console looks for Google Tag Manager, GA4, Google Ads, Floodlight and
-        legacy Universal Analytics in the live page.
+        No Google tags on this page. Checked for Tag Manager, GA4, Google Ads, Floodlight and Universal Analytics. If the
+        site loads tags after a consent choice, accept it and reload.
       </Empty>
     );
   }
 
-  const hasUA = tags.some((t) => t.type === 'ua');
-  const ga4Count = tags.filter((t) => t.type === 'ga4').length;
-  const hasGtm = tags.some((t) => t.type === 'gtm');
-
-  // Group by family, preserving the detector's order.
-  const groups: { type: GoogleTagType; items: GoogleTag[] }[] = [];
-  for (const t of tags) {
-    const g = groups.find((x) => x.type === t.type);
-    if (g) g.items.push(t);
-    else groups.push({ type: t.type, items: [t] });
-  }
+  const settled = tree.containers.every((c) => c.result);
+  const unreadable = tree.containers.filter((c) => c.result && !c.result.ok).length;
+  const retired = tags.filter((t) => t.deprecated).length;
 
   return (
     <div className="space-y-4">
-      <p className="text-[12px] leading-snug text-muted">
-        {tags.length} Google tag{tags.length === 1 ? '' : 's'} found on the live page — like Tag Assistant, read from
-        script tags, inline config and the GTM container.
-      </p>
-
-      {hasUA && (
-        <Callout tone="warning">
-          Universal Analytics stopped processing data in July 2024. Migrate any UA property to GA4.
-        </Callout>
-      )}
-      {hasGtm && ga4Count === 0 && (
-        <Callout tone="info">
-          A GTM container is present but no GA4 tag was detected on this page — GA4 may fire only on other routes, or via
-          server-side tagging.
-        </Callout>
-      )}
-      {ga4Count > 1 && (
-        <Callout tone="info">{ga4Count} GA4 measurement IDs detected — confirm this is intentional (duplicate tagging inflates hits).</Callout>
+      {tree.repeated.map((r) => (
+        <Note key={r.id}>
+          <Mono>{r.id}</Mono> is set up more than once: {[...(r.direct ? ['in the page’s own code'] : []), ...r.containers.map((c) => `in ${c}`)].join(' and ')}. If both run, visits are counted twice.
+        </Note>
+      ))}
+      {retired > 0 && (
+        <Note>
+          {retired} Universal Analytics tag{retired > 1 ? 's' : ''} still in place. UA stopped collecting data in July
+          2024, so {retired > 1 ? 'they' : 'it'} can be removed.
+        </Note>
       )}
 
-      {groups.map(({ type, items }) => (
-        <section key={type}>
-          <SectionTitle right={<span className="text-[11px] font-medium text-muted-soft">{items.length}</span>}>
-            {TAG_META[type].label}
-          </SectionTitle>
-          <ul className="space-y-1.5">
-            {items.map((t) => (
-              <TagRow key={`${t.type}:${t.id}`} tag={t} />
+      {tree.containers.map((c) => (
+        <Container key={c.tag.id} node={c} onRetry={onRetry} />
+      ))}
+
+      {/* Held back until every container is read, so tags don't jump between groups. */}
+      {settled && tree.unwrapped.length > 0 && (
+        <section>
+          {tree.containers.length > 0 && <SectionTitle>Not in a GTM container</SectionTitle>}
+          <ul className="rounded-xl border border-hairline bg-card px-3 py-1.5 shadow-[var(--brand-elevation-rest)]">
+            {tree.unwrapped.map((t) => (
+              <TagRow key={t.id} tag={t} onPage={t} />
             ))}
           </ul>
+          {unreadable > 0 && (
+            <p className="mt-1.5 px-1 text-[11px] leading-snug text-muted">
+              {unreadable} container{unreadable > 1 ? 's' : ''} couldn’t be read, so some of these may belong to{' '}
+              {unreadable > 1 ? 'them' : 'it'}.
+            </p>
+          )}
         </section>
-      ))}
+      )}
+
+      <dl className="space-y-1 px-1 text-[11px] leading-snug text-muted">
+        <Legend term="Hit sent">the page made a request to this tag.</Legend>
+        <Legend term="Loaded">its script or code is on the page, no hit seen yet.</Legend>
+        {tree.containers.length > 0 && (
+          <Legend term="Not on this page">set up in the published container, but not seen here.</Legend>
+        )}
+      </dl>
     </div>
   );
 }
 
-function TagRow({ tag }: { tag: GoogleTag }) {
-  const c = TYPE_COLOR[tag.type];
+function Container({ node, onRetry }: { node: ContainerNode; onRetry: () => void }) {
+  const { tag, result, children } = node;
+  const live = children.filter((c) => c.onPage).length;
+  const [all, setAll] = React.useState(false);
+  // Shared containers can hold dozens of tags for other sites.
+  const limit = Math.max(live, MAX_ROWS);
+  const shown = all || children.length <= limit + 2 ? children : children.slice(0, limit);
   return (
-    <li className="anim-fade flex items-center gap-2.5 rounded-lg border border-hairline bg-card px-2.5 py-2 transition-colors hover:bg-hover">
-      <span
-        className="flex h-8 w-11 shrink-0 items-center justify-center rounded-md text-[10px] font-bold tracking-tight"
-        style={{ background: c.bg, color: c.fg }}
-      >
-        {TAG_META[tag.type].short}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-mono text-[12.5px] font-semibold text-fg">{tag.id}</span>
-          <CopyButton value={tag.id} title="Copy tag ID" />
+    <section className="rounded-xl border border-hairline bg-card shadow-[var(--brand-elevation-rest)]">
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <GoogleTagLogo type="gtm" size={22} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <span className="truncate font-mono text-[13px] font-semibold text-fg">{tag.id}</span>
+            <CopyButton value={tag.id} title="Copy container ID" />
+          </div>
+          <div className="tnum text-[11px] text-muted">
+            {containerLine(node, live)}
+          </div>
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span className="text-[10.5px] text-muted-soft">{VIA_LABEL[tag.via]}</span>
-          {tag.deprecated ? (
-            <Badge tone="warning">Deprecated</Badge>
-          ) : (
-            <Badge tone="success">Detected</Badge>
-          )}
-        </div>
+        {result && !result.ok && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className={cn('rounded-md border border-hairline px-2 py-1 text-[11.5px] font-medium text-fg transition-colors hover:bg-hover', focusRing)}
+          >
+            Retry
+          </button>
+        )}
       </div>
+      {children.length > 0 && (
+        <ul className="mb-2 ml-[22px] mr-3 border-l border-hairline pl-3">
+          {shown.map((c) => (
+            <TagRow key={c.id} tag={c} onPage={c.onPage} />
+          ))}
+          {shown.length < children.length && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setAll(true)}
+                className={cn('min-h-8 rounded-md py-1 text-left text-[12px] font-medium text-accent hover:underline', focusRing)}
+              >
+                Show {children.length - shown.length} more: {countByProduct(children.slice(shown.length))}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+      {result?.ok && !result.parsed && (
+        <p className="px-3 pb-2.5 text-[11px] leading-snug text-muted">
+          This container has an unfamiliar format, so the list comes from a text search and may be incomplete.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** “9 Google Ads, 3 Floodlight”: what a cut-off list still holds. */
+function countByProduct(tags: TagRef[]): string {
+  const counts = new Map<string, number>();
+  for (const t of tags) counts.set(SHORT_LABEL[t.type], (counts.get(SHORT_LABEL[t.type]) ?? 0) + 1);
+  return [...counts].map(([label, n]) => `${n} ${label}`).join(', ');
+}
+
+function containerLine({ result, children }: ContainerNode, live: number): string {
+  if (!result) return 'Reading container…';
+  if (!result.ok) return `Couldn’t read this container (${result.error})`;
+  if (!children.length) return result.total ? `No Google tags inside · ${result.total} other tags` : 'No Google tags inside';
+  return `${children.length} Google tag${children.length > 1 ? 's' : ''} inside · ${live} on this page`;
+}
+
+function TagRow({ tag, onPage }: { tag: TagRef; onPage: GoogleTag | null }) {
+  const status = statusOf(onPage);
+  return (
+    <li className="flex min-h-8 items-center gap-2" title={TAG_LABEL[tag.type]}>
+      <GoogleTagLogo type={tag.type} />
+      <span className={cn('truncate font-mono text-[12px]', onPage ? 'font-medium text-fg' : 'text-muted')}>{tag.id}</span>
+      <CopyButton value={tag.id} title="Copy tag ID" />
+      <span className="flex-1" />
+      <span className={cn('flex shrink-0 items-center gap-1.5 text-[11px]', status.text)}>
+        {status.dot && <span className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />}
+        {tag.type === 'ua' ? 'Retired' : status.label}
+      </span>
     </li>
   );
 }
 
-function Callout({ tone, children }: { tone: 'warning' | 'info'; children: React.ReactNode }) {
-  const tones = {
-    warning: 'border-warning/30 bg-warning-soft text-warning',
-    info: 'border-accent/25 bg-info-soft text-info',
-  };
+function statusOf(t: GoogleTag | null): { label: string; text: string; dot?: string } {
+  if (!t) return { label: 'Not on this page', text: 'text-muted' };
+  if (t.deprecated) return { label: 'Retired', text: 'text-warning', dot: 'bg-warning' };
+  if (t.via === 'hit') return { label: 'Hit sent', text: 'text-success', dot: 'bg-success' };
+  return { label: 'Loaded', text: 'text-body', dot: 'bg-[var(--brand-text-muted-soft)]' };
+}
+
+function Note({ children }: { children: React.ReactNode }) {
   return (
-    <div className={cn('flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11.5px] leading-snug', tones[tone])}>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M12 8v5M12 16h.01" />
-      </svg>
+    <div className="flex items-start gap-2 rounded-lg bg-warning-soft px-2.5 py-2 text-[11.5px] leading-snug text-body">
+      <SeverityIcon severity="warning" className="mt-px" />
       <span className="min-w-0">{children}</span>
+    </div>
+  );
+}
+
+function Mono({ children }: { children: React.ReactNode }) {
+  return <span className="font-mono text-[11px] font-medium text-fg">{children}</span>;
+}
+
+function Legend({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="inline font-medium text-body">{term}: </dt>
+      <dd className="inline">{children}</dd>
     </div>
   );
 }

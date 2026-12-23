@@ -1,19 +1,24 @@
 import React from 'react';
 import type { PageReport } from '@/lib/types';
-import { analyzeActiveTab, clearHighlightInTab, highlightInTab, runAudit, type AnalyzeResult } from './analyze';
+import {
+  analyzeActiveTab,
+  clearContainerCache,
+  clearHighlightInTab,
+  highlightInTab,
+  runAudit,
+  type AnalyzeResult,
+} from './analyze';
+import { useTags } from './useTags';
 import { BrandMark, HighlightContext, IconButton, cn, focusRing } from './components/ui';
 import Summary from './components/Summary';
-import Audit from './components/Audit';
+import type { AuditState, DetailId } from './components/Details';
 import { ToolsPanel } from './components/Tools';
 import { TechPanel } from './components/Tech';
 import { TagsPanel } from './components/Tags';
-import { HeadingsPanel, ImagesPanel, LinksPanel, SchemaPanel, SocialPanel } from './components/Panels';
 import { MSG } from '@/lib/messaging';
 import { loadSettings } from '@/lib/settings';
-import type { AuditResult } from '@/lib/audit/types';
 
-type TabId = 'summary' | 'audit' | 'tools' | 'tech' | 'tags' | 'headings' | 'images' | 'links' | 'social' | 'schema';
-type AuditState = { for: number; data: AuditResult | null; loading: boolean };
+type TabId = 'summary' | 'tags' | 'tech' | 'tools';
 type Theme = 'system' | 'light' | 'dark';
 
 function useTheme() {
@@ -43,6 +48,8 @@ export default function App() {
   const [tab, setTab] = React.useState<TabId>('summary');
   const [theme, setTheme] = useTheme();
   const [audit, setAudit] = React.useState<AuditState>({ for: -1, data: null, loading: false });
+  // Which Summary sections are open; kept while moving between pages and tabs.
+  const [open, setOpen] = React.useState<ReadonlySet<DetailId>>(new Set());
   const tabIdRef = React.useRef<number | null>(null);
   const spaTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,22 +99,33 @@ export default function App() {
   // 'complete' listener then re-analyzes automatically.
   const hardReload = React.useCallback(() => {
     const id = tabIdRef.current;
+    clearContainerCache();
     if (id != null) chrome.tabs.reload(id, { bypassCache: true }).catch(() => {});
   }, []);
 
   const report = state.report;
 
-  // Lazily run the audit (extra fetches) the first time the Audit tab is opened
-  // for the current report.
+  const { state: tags, retry: retryTags } = useTags(report, state.tab?.id ?? null, tab === 'tags');
+
+  // The audit makes extra requests, so it runs only once its section is open.
+  const wantsAudit = tab === 'summary' && open.has('audit');
   React.useEffect(() => {
-    if (tab !== 'audit' || !report || tabIdRef.current == null) return;
+    if (!wantsAudit || !report || tabIdRef.current == null) return;
     if (audit.for === report.collectedAt) return;
     const tid = tabIdRef.current;
     const forId = report.collectedAt;
     setAudit({ for: forId, data: null, loading: true });
-    runAudit(tid, report).then((data) => setAudit({ for: forId, data, loading: false }));
+    runAudit(tid, report).then((data) => setAudit((a) => (a.for === forId ? { for: forId, data, loading: false } : a)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, report]);
+  }, [wantsAudit, report]);
+
+  const toggleDetail = React.useCallback((id: DetailId) => {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
 
   return (
     <HighlightContext.Provider value={highlight}>
@@ -119,7 +137,7 @@ export default function App() {
           theme={theme}
           onCycleTheme={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
         />
-        {report && <TabBar active={tab} onChange={setTab} report={report} />}
+        {report && <TabBar active={tab} onChange={setTab} counts={{ tags: tags.tags.length, tech: report.technologies.length }} />}
 
         <main className="flex-1 overflow-y-auto px-3 py-3">
           {loading && !report ? (
@@ -127,8 +145,19 @@ export default function App() {
           ) : state.error ? (
             <ErrorView message={state.error} onRetry={run} />
           ) : report ? (
-            <div key={tab} className="anim-fade">
-              <TabContent tab={tab} report={report} tabId={state.tab?.id ?? -1} audit={audit} />
+            <div key={tab} role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label} className="anim-fade">
+              {tab === 'summary' && (
+                <Summary
+                  report={report}
+                  tabId={state.tab?.id ?? -1}
+                  audit={audit.for === report.collectedAt ? audit : null}
+                  open={open}
+                  onToggle={toggleDetail}
+                />
+              )}
+              {tab === 'tags' && <TagsPanel state={tags} onRetry={retryTags} />}
+              {tab === 'tech' && <TechPanel report={report} />}
+              {tab === 'tools' && <ToolsPanel report={report} tabId={state.tab?.id ?? -1} />}
             </div>
           ) : (
             <Loading />
@@ -207,77 +236,47 @@ function ThemeToggle({ theme, onClick }: { theme: Theme; onClick: () => void }) 
   );
 }
 
-const TABS: { id: TabId; label: string; count?: (r: PageReport) => number }[] = [
+const TABS: { id: TabId; label: string }[] = [
   { id: 'summary', label: 'Summary' },
-  { id: 'audit', label: 'Audit' },
+  { id: 'tags', label: 'Tags' },
+  { id: 'tech', label: 'Tech' },
   { id: 'tools', label: 'Tools' },
-  { id: 'headings', label: 'Headings', count: (r) => r.headings.length },
-  { id: 'links', label: 'Links', count: (r) => r.links.total },
-  { id: 'images', label: 'Images', count: (r) => r.images.length },
-  { id: 'schema', label: 'Schema', count: (r) => r.schema.length },
-  { id: 'social', label: 'Social' },
-  { id: 'tech', label: 'Tech', count: (r) => r.technologies.length },
-  { id: 'tags', label: 'Tags', count: (r) => r.gtags.length },
 ];
 
-function TabBar({ active, onChange, report }: { active: TabId; onChange: (t: TabId) => void; report: PageReport }) {
+/** Four equal columns: every tab is visible at any panel width. */
+function TabBar({
+  active,
+  onChange,
+  counts,
+}: {
+  active: TabId;
+  onChange: (t: TabId) => void;
+  counts: Partial<Record<TabId, number>>;
+}) {
   return (
-    <nav className="flex gap-1 overflow-x-auto border-b border-hairline bg-card px-2">
+    <div role="tablist" aria-label="Views" className="grid grid-cols-4 border-b border-hairline bg-card px-2">
       {TABS.map((t) => {
-        const n = t.count?.(report);
+        const n = counts[t.id];
         return (
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={active === t.id}
             onClick={() => onChange(t.id)}
             className={cn(
-              'relative shrink-0 border-b-2 px-2.5 py-2 text-[12px] font-medium transition-colors',
+              '-mb-px border-b-2 py-2 text-[12.5px] font-medium transition-colors duration-100',
               focusRing,
-              active === t.id ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-body',
+              active === t.id ? 'border-ink text-fg' : 'border-transparent text-muted hover:text-fg',
             )}
           >
             {t.label}
-            {n != null && n > 0 && <span className="tnum ml-1 text-[10px] text-muted-soft">{n}</span>}
+            {!!n && <span className="tnum ml-1 text-[11px] font-normal text-muted">{n}</span>}
           </button>
         );
       })}
-    </nav>
+    </div>
   );
-}
-
-function TabContent({
-  tab,
-  report,
-  tabId,
-  audit,
-}: {
-  tab: TabId;
-  report: PageReport;
-  tabId: number;
-  audit: AuditState;
-}) {
-  switch (tab) {
-    case 'summary':
-      return <Summary report={report} />;
-    case 'audit':
-      return <Audit audit={audit.data} loading={audit.loading} />;
-    case 'tools':
-      return <ToolsPanel report={report} tabId={tabId} />;
-    case 'tech':
-      return <TechPanel report={report} />;
-    case 'tags':
-      return <TagsPanel report={report} />;
-    case 'headings':
-      return <HeadingsPanel report={report} />;
-    case 'images':
-      return <ImagesPanel report={report} />;
-    case 'links':
-      return <LinksPanel report={report} tabId={tabId} />;
-    case 'social':
-      return <SocialPanel report={report} />;
-    case 'schema':
-      return <SchemaPanel report={report} />;
-  }
 }
 
 function Loading() {

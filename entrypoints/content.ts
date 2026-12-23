@@ -1,6 +1,8 @@
 import { defineContentScript } from '#imports';
 import { MSG } from '@/lib/messaging';
 import { collectPage } from '@/lib/collectors';
+import { collectGtags } from '@/lib/collectors/gtags';
+import { askRuntime } from '@/lib/gtags/runtime';
 import { collectSourceFromHtml } from '@/lib/collectors/source';
 import { createVitalsCollector } from '@/lib/collectors/vitals';
 import { highlight, clearHighlight } from '@/lib/collectors/highlight';
@@ -23,6 +25,12 @@ export default defineContentScript({
         switch (msg?.type) {
           case MSG.COLLECT_DOM:
             sendResponse(collectPage(document, location, getVitals()));
+            return false;
+          case MSG.COLLECT_TAGS:
+            sendResponse({ tags: collectGtags(document), parents: askRuntime({ kind: 'parents' }) });
+            return false;
+          case MSG.TAG_VARIABLES:
+            sendResponse(askRuntime({ kind: 'variables', container: msg.container, names: msg.names }));
             return false;
           case MSG.HIGHLIGHT:
             sendResponse(highlight(msg.selector));

@@ -43,10 +43,14 @@ Built with **WXT + React + TypeScript + Tailwind CSS v4**, styled with the
 | **Summary copy + sized headings** *(v1.2)* | Copy buttons on canonical/title/description/robots; the Headings outline sizes text by level (H1 largest → H6 smallest). |
 | **More page tools** *(v1.3)* | Tools tab adds Disable cookies, Disable popups (content settings), Outline links (solid follow / dashed nofollow) and a Display ruler (crosshair + drag-to-measure). |
 | **UI polish** *(v1.3)* | Brand logos for most detected techs; Links show follow (solid) vs nofollow (dashed) borders; Headings wrap long text; Audit values wrap fully with copy buttons; the header is slimmed to theme + hard-reload (Ctrl+Shift+R equivalent). |
+| **Google tags** *(v2.4)* | The Tags tab nests GA4, Google Ads, Floodlight and UA tags under the **GTM container that wraps them**, read from each container's published `gtm.js` (`lib/gtags/container.ts`). Status per tag: *Hit sent* (a measurement request was seen), *Loaded*, or *Not on this page* (only set up in the container). |
+
+Four tabs, all visible at any panel width: **Summary · Tags · Tech · Tools**. Audit, Headings, Links, Images, Schema
+and Social are sections of the Summary that open in place.
 
 The Summary leads with a COMMON overview (doctype, lang, content type, canonical,
 title/description with character counts, robots…) and a visual redirect trace with
-copy buttons. The Audit tab holds indexability/robots/source-diff; the Tools tab
+copy buttons. Its Audit section holds indexability/robots/source-diff; the Tools tab
 holds the page toggles:
 
 | Tech | Audit | Tools |

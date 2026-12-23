@@ -1,34 +1,73 @@
-// Google tag detection (Tag Assistant-style): which Google tags fire on the page.
+// Google tag detection: which Google tags are on the page, and which GTM
+// container wraps which of them.
 
-export type GoogleTagType = 'gtm' | 'ga4' | 'ua' | 'ads' | 'floodlight';
+export type GoogleTagType = 'gtm' | 'gt' | 'ga4' | 'ads' | 'floodlight' | 'ua';
 
-export type GoogleTagVia = 'script' | 'noscript' | 'inline';
+/** Strongest evidence for a tag on the page, strongest first. */
+export type GoogleTagVia = 'hit' | 'script' | 'noscript' | 'inline';
 
 export interface GoogleTag {
-  /** Canonical family. */
   type: GoogleTagType;
-  /** The tag id, normalised (e.g. GTM-ABC123, G-XXXX, UA-123-4, AW-123, DC-123). */
+  /** Normalised id, e.g. GTM-ABC123, G-XXXX, AW-123, DC-123, UA-123-4. */
   id: string;
-  /** How it was found on the page. */
+  /** Strongest evidence seen on the page. */
   via: GoogleTagVia;
-  /** True for retired products (Universal Analytics). */
+  /** Universal Analytics no longer collects data. */
   deprecated?: boolean;
+  /** Script URL that loaded it (GTM may be served from a first-party domain). */
+  src?: string;
+  /** Its gtag.js was added by the site itself, not by a container. */
+  direct?: boolean;
 }
 
-/** Raw page signals the detector reads (kept DOM-free so it is unit-testable). */
+/** What one read of the page returns. */
+export interface PageTags {
+  tags: GoogleTag[];
+  /** Tag id → id of the container or tag that loaded it, as Google's runtime recorded it. */
+  parents: Record<string, string>;
+}
+
+/** Raw page signals the detector reads (DOM-free, so it can be unit-tested). */
 export interface GoogleTagSignals {
-  /** External script srcs (live DOM, so GTM-injected tags are included). */
+  /** External script srcs from the live DOM, so container-injected ones count. */
   scriptSrcs: string[];
-  /** Inline <script> text content. */
   inlineScripts: string[];
-  /** <iframe>/<noscript> srcs (GTM's ns.html fallback). */
+  /** GTM's <noscript> ns.html fallback. */
   frameSrcs: string[];
+  /** Requests the page has made (Resource Timing): shows which tags sent a hit. */
+  requestUrls: string[];
 }
 
-export const TAG_META: Record<GoogleTagType, { label: string; short: string }> = {
-  gtm: { label: 'Google Tag Manager', short: 'GTM' },
-  ga4: { label: 'Google Analytics 4', short: 'GA4' },
-  ua: { label: 'Universal Analytics', short: 'UA' },
-  ads: { label: 'Google Ads', short: 'Ads' },
-  floodlight: { label: 'Floodlight (Campaign Manager)', short: 'Floodlight' },
+export interface TagRef {
+  type: GoogleTagType;
+  id: string;
+}
+
+/** A tag id the container takes from the page's data layer instead of storing it. */
+export interface TagVariable {
+  name: string;
+  /** Set for fields that hold a bare number (Google Ads, Floodlight). */
+  prefix?: 'AW' | 'DC';
+}
+
+/** What a published container file says it holds. */
+export type ContainerResult =
+  | {
+      ok: true;
+      tags: TagRef[];
+      variables: TagVariable[];
+      /** Tags of any kind in the container, Google or not. */
+      total: number;
+      /** false = the file didn't parse, ids come from a text scan */
+      parsed: boolean;
+    }
+  | { ok: false; error: string };
+
+export const TAG_LABEL: Record<GoogleTagType, string> = {
+  gtm: 'Google Tag Manager',
+  gt: 'Google tag',
+  ga4: 'Google Analytics 4',
+  ads: 'Google Ads',
+  floodlight: 'Floodlight',
+  ua: 'Universal Analytics',
 };

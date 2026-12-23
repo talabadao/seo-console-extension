@@ -3,11 +3,14 @@ import type { PageReport, VitalName } from '@/lib/types';
 import { getSettings } from '@/lib/settings';
 import { VITAL_META, formatVital } from '@/lib/vitals';
 import { Badge, cn, CopyButton, SectionTitle, Stat, StatusPill } from './ui';
+import { Details, type DetailsProps } from './Details';
 
-export default function Summary({ report }: { report: PageReport }) {
+export default function Summary(props: DetailsProps) {
+  const { report } = props;
   return (
     <div className="space-y-5">
       <Common report={report} />
+      <Details {...props} />
       <ResponseBlock report={report} />
       <VitalsBlock report={report} />
       <SerpPreview report={report} />

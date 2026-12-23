@@ -167,6 +167,7 @@ export function CaptureStudio({
 
   const pickTool = (t: Tool) => {
     flushText();
+    setCropRect(null);
     setTool(t);
   };
 
@@ -187,6 +188,7 @@ export function CaptureStudio({
       const hit = TOOLS.find((t) => t.keys.toLowerCase() === e.key.toLowerCase());
       if (hit && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        setCropRect(null);
         setTool(hit.id);
       }
     };
@@ -349,7 +351,6 @@ export function CaptureStudio({
     });
   };
 
-  const hasCrop = !!cropRect && tool === 'crop';
   const zoomPct = Math.round(scale * 100);
   const dispW = Math.round(dims.w * scale);
   const dispH = Math.round(dims.h * scale);
@@ -453,15 +454,16 @@ export function CaptureStudio({
         </IconButton>
       </div>
 
-      {/* Crop action bar */}
-      {hasCrop && (
+      {/* Crop action bar. Shown as soon as the tool is picked: appearing mid-drag would
+          shrink the canvas under the pointer and shift the selection. */}
+      {tool === 'crop' && (
         <div className="anim-slide-down flex items-center gap-2 border-b border-hairline bg-selected/60 px-3 py-1.5 text-[11.5px]">
           <span className="text-muted">Drag to frame, then apply the crop.</span>
           <div className="flex-1" />
-          <button type="button" onClick={() => setCropRect(null)} className={cn('rounded-md px-2 py-1 text-[11.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg', focusRing)}>
+          <button type="button" onClick={() => pickTool('rect')} className={cn('rounded-md px-2 py-1 text-[11.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg', focusRing)}>
             Cancel
           </button>
-          <button type="button" onClick={applyCrop} className={cn('rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-semibold text-on-ink transition-colors hover:bg-ink-pressed active:scale-95', focusRing)}>
+          <button type="button" onClick={applyCrop} disabled={!cropRect} className={cn('rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-semibold text-on-ink transition-colors hover:bg-ink-pressed disabled:opacity-50', focusRing)}>
             Apply crop
           </button>
         </div>
@@ -536,7 +538,7 @@ export function CaptureStudio({
             onClick={copy}
             disabled={!img}
             className={cn(
-              'relative flex flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-ink px-3 py-2 text-[12.5px] font-semibold text-on-ink transition-all duration-150 hover:bg-ink-pressed active:scale-[0.98] disabled:opacity-50',
+              'relative flex flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-ink px-3 py-2 text-[12.5px] font-semibold text-on-ink transition-all duration-150 hover:bg-ink-pressed disabled:opacity-50',
               focusRing,
             )}
           >
@@ -556,7 +558,7 @@ export function CaptureStudio({
             type="button"
             onClick={download}
             disabled={!img}
-            className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-card px-3 py-2 text-[12.5px] font-semibold text-fg transition-all duration-150 hover:bg-hover active:scale-[0.98] disabled:opacity-50', focusRing)}
+            className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-card px-3 py-2 text-[12.5px] font-semibold text-fg transition-all duration-150 hover:bg-hover disabled:opacity-50', focusRing)}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
             Download
@@ -594,7 +596,7 @@ function ToolBtn({ title, active, onClick, children }: { title: string; active: 
       aria-label={title.replace(/\s*\(.*\)$/, '')}
       onClick={onClick}
       className={cn(
-        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-all duration-150 active:scale-90',
+        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-all duration-150',
         active ? 'bg-card text-accent shadow-sm' : 'text-muted hover:bg-card/60 hover:text-fg',
         focusRing,
       )}

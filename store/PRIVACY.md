@@ -1,6 +1,6 @@
 # SEO Console — Privacy Policy
 
-_Last updated: 2026-11-16_
+_Last updated: 2026-12-23_
 
 SEO Console is a browser extension that analyzes the SEO of the web page you are
 viewing and shows the results in a side panel.
@@ -20,6 +20,10 @@ All analysis happens locally, inside your browser:
 - The broken-link checker and the optional site crawl request URLs from the sites
   you are inspecting, directly from your browser, to check whether they respond.
   These requests are not routed through us and are not logged.
+- When you open the Tags tab, the extension downloads the public file of each Google
+  Tag Manager container found on the page (from googletagmanager.com, or the site's
+  own domain if it serves GTM there) to list the tags inside it. The page has
+  already loaded the same file; the request carries no cookies.
 - Your preferences (theme and rule thresholds) are saved using the browser's local
   `storage` and never leave your device.
 
